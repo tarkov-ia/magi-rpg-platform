@@ -179,32 +179,56 @@ export async function firebaseSaveSheet(
   return record;
 }
 
+export async function firebaseCreateOwnSheet(
+  ownerId: string,
+  ownerEmail: string
+): Promise<SheetRecord> {
+  const { db } = ensureFirebase();
+  const ref = doc(db, "sheets", ownerId);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    const data = snap.data() as SheetRecord;
+    return {
+      ...data,
+      sheet: sanitizeSheet(data.sheet),
+    };
+  }
+  const created: SheetRecord = {
+    ownerId,
+    ownerEmail,
+    updatedAt: new Date().toISOString(),
+    updatedBy: ownerEmail,
+    sheet: createDefaultSheet(),
+  };
+  await setDoc(ref, created);
+  return created;
+}
+
 export function firebaseSubscribeOwnSheet(
   ownerId: string,
-  ownerEmail: string,
-  onUpdate: (record: SheetRecord) => void
+  _ownerEmail: string,
+  onUpdate: (record: SheetRecord | null) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const { db } = ensureFirebase();
   const ref = doc(db, "sheets", ownerId);
-  return onSnapshot(ref, async (snap) => {
-    if (snap.exists()) {
-      const data = snap.data() as SheetRecord;
-      onUpdate({
-        ...data,
-        sheet: sanitizeSheet(data.sheet),
-      });
-    } else {
-      const created: SheetRecord = {
-        ownerId,
-        ownerEmail,
-        updatedAt: new Date().toISOString(),
-        updatedBy: ownerEmail,
-        sheet: createDefaultSheet(),
-      };
-      await setDoc(ref, created);
-      onUpdate(created);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as SheetRecord;
+        onUpdate({
+          ...data,
+          sheet: sanitizeSheet(data.sheet),
+        });
+      } else {
+        onUpdate(null);
+      }
+    },
+    (err) => {
+      onError?.(err instanceof Error ? err : new Error("Erro ao carregar ficha."));
     }
-  });
+  );
 }
 
 export function firebaseSubscribeAllSheets(

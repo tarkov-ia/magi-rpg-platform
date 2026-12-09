@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { Crown, LogOut } from "lucide-react";
+import { AlertTriangle, Crown, LogOut, RefreshCw, Sparkles } from "lucide-react";
 import {
+  createOwnSheet,
   deleteSheet,
   fetchCurrentUser,
   getBackendMode,
@@ -29,6 +30,11 @@ export default function HomePage() {
   } | null>(null);
 
   const [ownRecord, setOwnRecord] = useState<SheetRecord | null>(null);
+  const [sheetState, setSheetState] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [creatingSheet, setCreatingSheet] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [allRecords, setAllRecords] = useState<SheetRecord[]>([]);
   const [showSinbadModal, setShowSinbadModal] = useState(false);
 
@@ -56,19 +62,64 @@ export default function HomePage() {
     if (!user) {
       setOwnRecord(null);
       setAllRecords([]);
+      setSheetState("loading");
+      setSheetError(null);
+      setAdminError(null);
       return;
     }
 
     if (user.role === "admin") {
-      return subscribeAllSheets((list) => {
-        setAllRecords(list);
-      });
+      setAdminError(null);
+      return subscribeAllSheets(
+        (list) => {
+          setAdminError(null);
+          setAllRecords(list);
+        },
+        (msg) => {
+          setAdminError(msg);
+        }
+      );
     }
 
-    return subscribeOwnSheet(user.id, user.email, (rec) => {
-      setOwnRecord(rec);
-    });
-  }, [user]);
+    setSheetState("loading");
+    setSheetError(null);
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (!settled) {
+        setSheetError("Tempo limite excedido ao carregar sua ficha.");
+        setSheetState("error");
+      }
+    }, 10000);
+
+    const unsub = subscribeOwnSheet(
+      user.id,
+      user.email,
+      (rec) => {
+        settled = true;
+        clearTimeout(timeoutId);
+        if (rec) {
+          setOwnRecord(rec);
+          setSheetError(null);
+          setSheetState("ready");
+        } else {
+          setOwnRecord(null);
+          setSheetError(null);
+          setSheetState("empty");
+        }
+      },
+      (msg) => {
+        settled = true;
+        clearTimeout(timeoutId);
+        setSheetError(msg);
+        setSheetState("error");
+      }
+    );
+
+    return () => {
+      clearTimeout(timeoutId);
+      unsub();
+    };
+  }, [user, retryNonce]);
 
   useEffect(() => {
     const timers = saveTimersRef.current;
@@ -182,6 +233,24 @@ export default function HomePage() {
     }
   }
 
+  async function handleCreateOwnSheet() {
+    if (!user || creatingSheet) return;
+    setCreatingSheet(true);
+    setSheetError(null);
+    try {
+      const created = await createOwnSheet(user.id, user.email);
+      setOwnRecord(created);
+      setSheetState("ready");
+    } catch (err) {
+      setSheetError(
+        err instanceof Error ? err.message : "Não foi possível criar sua ficha."
+      );
+      setSheetState("error");
+    } finally {
+      setCreatingSheet(false);
+    }
+  }
+
   async function handleLogout() {
     await logoutAccount();
     setUser(null);
@@ -256,15 +325,74 @@ export default function HomePage() {
 
           {/* Main Workspace */}
           {user.role === "admin" ? (
-            <AdminDashboard
-              records={allRecords}
-              savingOwnerId={savingOwnerId}
-              onSavePlayerSheet={handleAdminPlayerSheetChange}
-              onDeletePlayerSheet={handleAdminDeleteSheet}
-            />
-          ) : !ownRecord ? (
+            <div className="space-y-4">
+              {adminError && (
+                <div className="magi-glass rounded-2xl p-4 border border-rose-400/50 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-rose-100">
+                  <span className="inline-flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                    {adminError}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRetryNonce((n) => n + 1)}
+                    className="magi-btn-glass inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              <AdminDashboard
+                records={allRecords}
+                savingOwnerId={savingOwnerId}
+                onSavePlayerSheet={handleAdminPlayerSheetChange}
+                onDeletePlayerSheet={handleAdminDeleteSheet}
+              />
+            </div>
+          ) : sheetState === "loading" ? (
             <div className="magi-glass rounded-2xl p-8 text-center text-sm text-sky-100">
               Carregando sua ficha...
+            </div>
+          ) : sheetState === "error" ? (
+            <div className="magi-glass rounded-2xl p-8 text-center space-y-4 border border-rose-400/45">
+              <AlertTriangle className="w-8 h-8 text-rose-300 mx-auto" />
+              <div className="space-y-1">
+                <p className="font-serif text-base font-bold text-white">
+                  Não foi possível carregar sua ficha
+                </p>
+                <p className="text-xs sm:text-sm text-rose-200/90">
+                  {sheetError || "Erro de conexão com o servidor."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="magi-btn-glass inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs sm:text-sm font-bold text-white"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Tentar novamente
+              </button>
+            </div>
+          ) : sheetState === "empty" || !ownRecord ? (
+            <div className="magi-glass rounded-2xl p-8 text-center space-y-4">
+              <Sparkles className="w-8 h-8 text-magi-goldLight mx-auto" />
+              <div className="space-y-1">
+                <p className="font-serif text-lg font-bold text-white">
+                  Você ainda não tem uma ficha ativa
+                </p>
+                <p className="text-xs sm:text-sm text-sky-200/85">
+                  Clique abaixo para criar sua ficha de personagem e iniciar sua jornada.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={creatingSheet}
+                onClick={handleCreateOwnSheet}
+                className="magi-btn-glass inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-bold text-white border-amber-300/50 disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4 text-magi-goldLight" />
+                {creatingSheet ? "Criando ficha..." : "Começar / Criar Minha Ficha"}
+              </button>
             </div>
           ) : ownRecord.sheet.status === "draft" ? (
             <SheetEditor

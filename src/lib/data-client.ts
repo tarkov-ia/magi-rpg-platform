@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  firebaseCreateOwnSheet,
   firebaseDeleteSheet,
   firebaseGetCurrentUser,
   firebaseLogin,
@@ -96,9 +97,27 @@ export async function deleteSheet(ownerId: string): Promise<void> {
   });
 }
 
-export async function fetchSheet(ownerId: string): Promise<SheetRecord> {
-  const data = await apiJson<{ record: SheetRecord }>(
+export async function fetchSheet(ownerId: string): Promise<SheetRecord | null> {
+  const data = await apiJson<{ record: SheetRecord | null }>(
     `/api/sheets/${encodeURIComponent(ownerId)}`
+  );
+  if (!data.record) return null;
+  return {
+    ...data.record,
+    sheet: sanitizeSheet(data.record.sheet),
+  };
+}
+
+export async function createOwnSheet(
+  ownerId: string,
+  ownerEmail: string
+): Promise<SheetRecord> {
+  if (isFirebaseConfigured()) {
+    return firebaseCreateOwnSheet(ownerId, ownerEmail);
+  }
+  const data = await apiJson<{ record: SheetRecord }>(
+    `/api/sheets/${encodeURIComponent(ownerId)}`,
+    { method: "POST" }
   );
   return {
     ...data.record,
@@ -139,10 +158,13 @@ export async function saveSheet(
 export function subscribeOwnSheet(
   ownerId: string,
   ownerEmail: string,
-  onUpdate: (record: SheetRecord) => void
+  onUpdate: (record: SheetRecord | null) => void,
+  onError?: (message: string) => void
 ): () => void {
   if (isFirebaseConfigured()) {
-    return firebaseSubscribeOwnSheet(ownerId, ownerEmail, onUpdate);
+    return firebaseSubscribeOwnSheet(ownerId, ownerEmail, onUpdate, (err) =>
+      onError?.(err.message)
+    );
   }
 
   let closed = false;
@@ -150,7 +172,13 @@ export function subscribeOwnSheet(
     .then((rec) => {
       if (!closed) onUpdate(rec);
     })
-    .catch(() => {});
+    .catch((err) => {
+      if (!closed) {
+        onError?.(
+          err instanceof Error ? err.message : "Não foi possível carregar sua ficha."
+        );
+      }
+    });
 
   const es = new EventSource("/api/sheets/stream", { withCredentials: true });
   es.addEventListener("sheet-updated", (ev) => {
@@ -169,6 +197,18 @@ export function subscribeOwnSheet(
       // Ignore malformed SSE event
     }
   });
+  es.addEventListener("sheet-deleted", (ev) => {
+    try {
+      const payload = JSON.parse((ev as MessageEvent).data) as {
+        ownerId: string;
+      };
+      if (payload.ownerId === ownerId) {
+        onUpdate(null);
+      }
+    } catch {
+      // Ignore malformed SSE event
+    }
+  });
 
   return () => {
     closed = true;
@@ -177,7 +217,8 @@ export function subscribeOwnSheet(
 }
 
 export function subscribeAllSheets(
-  onList: (records: SheetRecord[]) => void
+  onList: (records: SheetRecord[]) => void,
+  onError?: (message: string) => void
 ): () => void {
   if (isFirebaseConfigured()) {
     return firebaseSubscribeAllSheets(onList);
@@ -193,7 +234,13 @@ export function subscribeAllSheets(
         onList(current);
       }
     })
-    .catch(() => {});
+    .catch((err) => {
+      if (!closed) {
+        onError?.(
+          err instanceof Error ? err.message : "Não foi possível carregar as fichas."
+        );
+      }
+    });
 
   const es = new EventSource("/api/sheets/stream", { withCredentials: true });
   es.addEventListener("sheet-updated", (ev) => {
@@ -214,6 +261,17 @@ export function subscribeAllSheets(
         current = [incoming, ...current];
       }
       current.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      onList(current);
+    } catch {
+      // Ignore malformed SSE event
+    }
+  });
+  es.addEventListener("sheet-deleted", (ev) => {
+    try {
+      const payload = JSON.parse((ev as MessageEvent).data) as {
+        ownerId: string;
+      };
+      current = current.filter((r) => r.ownerId !== payload.ownerId);
       onList(current);
     } catch {
       // Ignore malformed SSE event

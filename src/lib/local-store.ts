@@ -58,6 +58,13 @@ function getSessionSecret(): string {
   if (process.env.MAGI_SESSION_SECRET) {
     return process.env.MAGI_SESSION_SECRET;
   }
+  if (process.env.VERCEL) {
+    return (
+      process.env.VERCEL_PROJECT_ID ||
+      process.env.VERCEL_URL ||
+      "magi-vercel-fallback-secret"
+    );
+  }
   if (!g.__magiRuntimeSecret) {
     // Persist a local dev secret in data/.secret so cookies survive server restarts locally
     const secretFile = path.join(path.dirname(getDbPath()), ".secret");
@@ -358,6 +365,16 @@ export function listAllSheets(): SheetRecord[] {
   }));
   list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return list;
+}
+
+export function getPlayerSheet(ownerId: string): SheetRecord | null {
+  const db = readDb();
+  const existing = db.sheets[ownerId];
+  if (!existing) return null;
+  return {
+    ...existing,
+    sheet: sanitizeSheet(existing.sheet),
+  };
 }
 
 export async function getOrCreatePlayerSheet(

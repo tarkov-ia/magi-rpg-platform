@@ -393,6 +393,27 @@ async function run() {
     ).json();
     assert(!afterDelList.records.some((r) => r.ownerId === playerB.id), "Deleted sheet must be gone from list");
 
+    // Deleted sheet returns record: null, account still logs in, and player can recreate via POST
+    const emptyGetB = await (
+      await fetch(`${BASE_URL}/api/sheets/${playerB.id}`, { headers: { Cookie: cookieB } })
+    ).json();
+    assert.strictEqual(emptyGetB.record, null, "Deleted sheet must return record: null");
+
+    const reloginB = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "alibaba@teste.local", password: "456" }),
+    });
+    assert.strictEqual(reloginB.status, 200, "Player account must still exist after sheet deletion");
+
+    const recreateB = await fetch(`${BASE_URL}/api/sheets/${playerB.id}`, {
+      method: "POST",
+      headers: { Cookie: cookieB },
+    });
+    assert.strictEqual(recreateB.status, 200, "Player must be able to create sheet via POST");
+    const recreatedJson = await recreateB.json();
+    assert.strictEqual(recreatedJson.record.ownerId, playerB.id);
+
     console.log("V1_FULL_HTTP_VERIFICATION_PASSED=true");
   } finally {
     server.kill("SIGTERM");

@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth-http";
 import {
   deleteSheetForOwner,
   getOrCreatePlayerSheet,
+  getPlayerSheet,
   getUserById,
   saveSheetForOwner,
 } from "@/lib/local-store";
@@ -19,6 +20,33 @@ export async function GET(
   if (user.role !== "admin" && user.id !== ownerId) {
     return NextResponse.json(
       { error: "Você não tem permissão para ver a ficha de outro jogador." },
+      { status: 403 }
+    );
+  }
+
+  const owner = getUserById(ownerId);
+  if (!owner) {
+    return NextResponse.json(
+      { error: "Jogador não encontrado." },
+      { status: 404 }
+    );
+  }
+
+  const record = getPlayerSheet(owner.id);
+  return NextResponse.json({ record });
+}
+
+export async function POST(
+  _req: Request,
+  context: { params: Promise<{ ownerId: string }> }
+) {
+  const { user, errorResponse } = await requireSession();
+  if (errorResponse) return errorResponse;
+
+  const { ownerId } = await context.params;
+  if (user.role !== "admin" && user.id !== ownerId) {
+    return NextResponse.json(
+      { error: "Você não tem permissão para criar a ficha de outro jogador." },
       { status: 403 }
     );
   }

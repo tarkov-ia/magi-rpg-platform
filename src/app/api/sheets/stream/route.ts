@@ -34,6 +34,21 @@ export async function GET(req: Request) {
         }
       };
 
+      const onDelete = (payload: { ownerId: string }) => {
+        if (user.role !== "admin" && payload.ownerId !== user.id) {
+          return;
+        }
+        try {
+          controller.enqueue(
+            encoder.encode(
+              `event: sheet-deleted\ndata: ${JSON.stringify(payload)}\n\n`
+            )
+          );
+        } catch {
+          // Stream closed
+        }
+      };
+
       const keepAlive = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(": keep-alive\n\n"));
@@ -43,10 +58,12 @@ export async function GET(req: Request) {
       }, 20000);
 
       sheetBus.on("sheet-updated", onUpdate);
+      sheetBus.on("sheet-deleted", onDelete);
 
       req.signal.addEventListener("abort", () => {
         clearInterval(keepAlive);
         sheetBus.off("sheet-updated", onUpdate);
+        sheetBus.off("sheet-deleted", onDelete);
         try {
           controller.close();
         } catch {
