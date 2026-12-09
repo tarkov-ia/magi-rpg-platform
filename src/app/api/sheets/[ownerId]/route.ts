@@ -1,0 +1,135 @@
+import { NextResponse } from "next/server";
+import { requireSession } from "@/lib/auth-http";
+import {
+  getOrCreatePlayerSheet,
+  getUserById,
+  saveSheetForOwner,
+} from "@/lib/local-store";
+import { MagiSheet, sanitizeSheet } from "@/lib/magi-data";
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ ownerId: string }> }
+) {
+  const { user, errorResponse } = await requireSession();
+  if (errorResponse) return errorResponse;
+
+  const { ownerId } = await context.params;
+  if (user.role !== "admin" && user.id !== ownerId) {
+    return NextResponse.json(
+      { error: "Você não tem permissão para ver a ficha de outro jogador." },
+      { status: 403 }
+    );
+  }
+
+  const owner = getUserById(ownerId);
+  if (!owner) {
+    return NextResponse.json(
+      { error: "Jogador não encontrado." },
+      { status: 404 }
+    );
+  }
+
+  const record = await getOrCreatePlayerSheet(owner.id, owner.email);
+  return NextResponse.json({ record });
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ ownerId: string }> }
+) {
+  const { user, errorResponse } = await requireSession();
+  if (errorResponse) return errorResponse;
+
+  const { ownerId } = await context.params;
+  if (user.role !== "admin" && user.id !== ownerId) {
+    return NextResponse.json(
+      { error: "Você não tem permissão para editar a ficha de outro jogador." },
+      { status: 403 }
+    );
+  }
+
+  const body = (await req.json().catch(() => null)) as {
+    sheet?: unknown;
+  } | null;
+
+  if (!body || !body.sheet || typeof body.sheet !== "object") {
+    return NextResponse.json(
+      { error: "Corpo inválido: envie { sheet }." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    let payloadToSave: unknown = body.sheet;
+
+    if (user.role !== "admin") {
+      const existing = await getOrCreatePlayerSheet(ownerId, user.email);
+      const incoming = sanitizeSheet(body.sheet);
+
+      if (existing.sheet.status !== "draft") {
+        const canRequestEdit =
+          existing.sheet.status === "submitted" &&
+          incoming.status === "edit_requested";
+
+        const merged: MagiSheet = {
+          ...existing.sheet,
+          identity: {
+            ...existing.sheet.identity,
+            avatarUrl: incoming.identity.avatarUrl,
+          },
+          healthDamage: incoming.healthDamage,
+          willpowerTemp: incoming.willpowerTemp,
+          magoi: {
+            ...existing.sheet.magoi,
+            boxes: incoming.magoi.boxes,
+          },
+          inventory: incoming.inventory,
+          upgrades: existing.sheet.upgrades,
+          rukh: existing.sheet.rukh,
+          willpowerPerm: existing.sheet.willpowerPerm,
+          status: canRequestEdit ? "edit_requested" : existing.sheet.status,
+          editRequestedAt: canRequestEdit
+            ? new Date().toISOString()
+            : existing.sheet.editRequestedAt,
+        };
+        payloadToSave = merged;
+      } else {
+        const nextStatus =
+          incoming.status === "submitted" ? "submitted" : "draft";
+        const clampedAttributes: Record<string, number> = {};
+        for (const [k, v] of Object.entries(incoming.attributes)) {
+          clampedAttributes[k] = Math.max(
+            1,
+            Math.min(existing.sheet.upgrades.attrMax, v)
+          );
+        }
+        const clampedAbilities: Record<string, number> = {};
+        for (const [k, v] of Object.entries(incoming.abilities)) {
+          clampedAbilities[k] = Math.max(
+            0,
+            Math.min(existing.sheet.upgrades.abilMax, v)
+          );
+        }
+        payloadToSave = {
+          ...incoming,
+          attributes: clampedAttributes,
+          abilities: clampedAbilities,
+          upgrades: existing.sheet.upgrades,
+          rukh: existing.sheet.rukh,
+          willpowerPerm: existing.sheet.willpowerPerm,
+          status: nextStatus,
+          completed: nextStatus === "submitted",
+          editRequestedAt: null,
+        };
+      }
+    }
+
+    const record = await saveSheetForOwner(ownerId, payloadToSave, user.email);
+    return NextResponse.json({ record });
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Erro ao salvar a ficha.";
+    return NextResponse.json({ error: msg }, { status: 404 });
+  }
+}

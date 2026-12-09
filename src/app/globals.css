@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #040d1d;
+    background-image:
+      radial-gradient(circle at 15% 12%, rgba(56, 189, 248, 0.16), transparent 36%),
+      radial-gradient(circle at 85% 18%, rgba(37, 99, 235, 0.22), transparent 40%),
+      linear-gradient(160deg, #040d1d 0%, #081b3b 45%, #0c2b5c 78%, #0f3b78 100%);
+    background-attachment: fixed;
+    color: #f0f7ff;
+  }
+}
+
+.magi-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(14, 48, 108, 0.44) 0%,
+    rgba(8, 28, 70, 0.56) 100%
+  );
+  border: 1px solid rgba(96, 198, 255, 0.34);
+  box-shadow:
+    0 12px 36px rgba(2, 10, 28, 0.42),
+    inset 0 1px 0 rgba(186, 230, 253, 0.16);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.magi-card {
+  background: linear-gradient(
+    160deg,
+    rgba(16, 54, 120, 0.36) 0%,
+    rgba(9, 30, 74, 0.48) 100%
+  );
+  border: 1px solid rgba(96, 198, 255, 0.26);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.12);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+}
+
+.magi-btn-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(29, 98, 206, 0.45) 0%,
+    rgba(14, 58, 138, 0.62) 100%
+  );
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  box-shadow:
+    0 6px 20px rgba(3, 18, 46, 0.36),
+    inset 0 1px 0 rgba(224, 242, 254, 0.22);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  transition: all 0.2s ease;
+}
+
+.magi-btn-glass:hover:not(:disabled) {
+  background: linear-gradient(
+    135deg,
+    rgba(42, 122, 235, 0.58) 0%,
+    rgba(20, 76, 174, 0.72) 100%
+  );
+  border-color: rgba(186, 230, 253, 0.65);
+  box-shadow:
+    0 8px 26px rgba(14, 116, 214, 0.35),
+    inset 0 1px 0 rgba(224, 242, 254, 0.32);
+}
+
+@keyframes magi-gold-pulse {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.985);
+    filter: blur(16px);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.03);
+    filter: blur(22px);
+  }
+}
+
+.magi-gold-pulse-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(251, 191, 36, 0.55) 0%,
+    rgba(245, 158, 11, 0.32) 45%,
+    rgba(245, 158, 11, 0) 75%
+  );
+  animation: magi-gold-pulse 3.2s ease-in-out infinite;
+}
+
+.magi-input-line {
+  background: transparent;
+  border-bottom: 1.5px solid rgba(125, 211, 252, 0.35);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.magi-input-line:focus-within {
+  border-bottom-color: #38bdf8;
+  box-shadow: 0 1px 0 0 rgba(56, 189, 248, 0.6);
+}
+
+/* Custom scrollbar in theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(6, 18, 38, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.55);
+}

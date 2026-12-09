@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Perfil de usuário: jogador só lê/cria o próprio perfil como 'player' (não pode se auto-promover a 'admin')
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'player';
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Fichas de Magi: máximo 1 ficha por jogador (ownerId == uid) e trava de Rukh/Perm/Upgrades
+    match /sheets/{ownerId} {
+      allow read: if isSignedIn() && (request.auth.uid == ownerId || isAdmin());
+      allow create: if isSignedIn()
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == ownerId
+            && request.resource.data.ownerId == request.auth.uid
+            && !exists(/databases/$(database)/documents/sheets/$(ownerId))
+          )
+        );
+      allow update: if isSignedIn()
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == ownerId
+            && request.resource.data.ownerId == ownerId
+            && request.resource.data.sheet.rukh == resource.data.sheet.rukh
+            && request.resource.data.sheet.willpowerPerm == resource.data.sheet.willpowerPerm
+            && request.resource.data.sheet.upgrades == resource.data.sheet.upgrades
+            && (
+              resource.data.sheet.status == 'draft'
+              || request.resource.data.sheet.status != 'draft'
+            )
+          )
+        );
+      allow delete: if isAdmin();
+    }
+  }
+}
