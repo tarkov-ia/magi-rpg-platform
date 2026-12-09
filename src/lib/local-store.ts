@@ -417,3 +417,12 @@ export async function saveSheetForOwner(
     return record;
   });
 }
+
+export async function deleteSheetForOwner(ownerId: string): Promise<boolean> {
+  return withWriteLock((db) => {
+    if (!db.sheets[ownerId]) return false;
+    delete db.sheets[ownerId];
+    sheetBus.emit("sheet-deleted", { ownerId });
+    return true;
+  });
+}

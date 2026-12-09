@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
   Bell,
@@ -14,7 +16,9 @@ import {
   HeartPulse,
   Search,
   Sparkles,
+  Trash2,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { AdminUpgradeModal } from "./AdminUpgradeModal";
@@ -36,10 +40,12 @@ import { SheetEditor } from "./SheetEditor";
 export function AdminDashboard({
   records,
   onSavePlayerSheet,
+  onDeletePlayerSheet,
   savingOwnerId,
 }: {
   records: SheetRecord[];
   onSavePlayerSheet: (ownerId: string, ownerEmail: string, nextSheet: MagiSheet) => void;
+  onDeletePlayerSheet: (ownerId: string) => Promise<void> | void;
   savingOwnerId: string | null;
 }) {
   const [search, setSearch] = useState("");
@@ -47,6 +53,84 @@ export function AdminDashboard({
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [detailMode, setDetailMode] = useState<"edit" | "consult">("edit");
   const [upgradeOwnerId, setUpgradeOwnerId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SheetRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function confirmDeleteSheet() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const targetId = deleteTarget.ownerId;
+      await onDeletePlayerSheet(targetId);
+      setDeleteTarget(null);
+      if (selectedOwnerId === targetId) {
+        setSelectedOwnerId(null);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const deleteModal =
+    typeof document !== "undefined" && deleteTarget
+      ? createPortal(
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#020816]/80 backdrop-blur-sm p-4">
+            <div className="magi-glass w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4 border border-rose-400/50 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="rounded-xl bg-rose-500/20 border border-rose-400/40 p-2 text-rose-300">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-serif text-base font-bold text-white">
+                      Deletar Ficha do Jogador
+                    </h3>
+                    <p className="text-xs text-rose-200/85">
+                      {deleteTarget.sheet.identity.personagem || "Personagem sem nome"} •{" "}
+                      {deleteTarget.ownerEmail}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={deleting}
+                  className="rounded-lg p-1 text-sky-200/80 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed">
+                Tem certeza que deseja deletar esta ficha? Todos os atributos, habilidades,
+                poderes e inventário do personagem serão removidos permanentemente. Esta ação
+                não pode ser desfeita.
+              </p>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-sky-400/20">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={deleting}
+                  className="rounded-xl border border-sky-300/30 bg-sky-950/45 px-4 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-900/55 transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteSheet}
+                  disabled={deleting}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/55 bg-rose-600/80 px-4 py-2 text-xs font-bold text-white hover:bg-rose-600 transition disabled:opacity-60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deleting ? "Deletando..." : "Confirmar Exclusão"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -238,6 +322,14 @@ export function AdminDashboard({
                 <ArrowUpCircle className="w-3.5 h-3.5 text-magi-goldLight" />
                 Upgrade
               </button>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(selectedRecord)}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/20 px-2.5 py-1 font-bold text-rose-100 hover:bg-rose-500/35 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Deletar
+              </button>
             </div>
           </div>
 
@@ -246,6 +338,7 @@ export function AdminDashboard({
             onApply={onSavePlayerSheet}
             onClose={() => setUpgradeOwnerId(null)}
           />
+          {deleteModal}
 
           {selectedRecord.sheet.status === "edit_requested" && (
             <div className="rounded-xl border border-amber-300/45 bg-amber-500/15 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -530,17 +623,31 @@ export function AdminDashboard({
                   <span className="text-sky-300/75">
                     Tetos: Atr {rec.sheet.upgrades?.attrMax ?? 4} • Per {rec.sheet.upgrades?.abilMax ?? 4}
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setUpgradeOwnerId(rec.ownerId);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-100 hover:bg-amber-500/35 transition"
-                  >
-                    <ArrowUpCircle className="w-3.5 h-3.5 text-magi-goldLight" />
-                    Upgrade
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setUpgradeOwnerId(rec.ownerId);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-100 hover:bg-amber-500/35 transition"
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5 text-magi-goldLight" />
+                      Upgrade
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(rec);
+                      }}
+                      title="Deletar ficha do jogador"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/20 px-2.5 py-1 text-xs font-bold text-rose-100 hover:bg-rose-500/35 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Deletar
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             );
@@ -553,6 +660,7 @@ export function AdminDashboard({
         onApply={onSavePlayerSheet}
         onClose={() => setUpgradeOwnerId(null)}
       />
+      {deleteModal}
     </div>
   );
 }

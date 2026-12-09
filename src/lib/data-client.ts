@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  firebaseDeleteSheet,
   firebaseGetCurrentUser,
   firebaseLogin,
   firebaseLogout,
@@ -84,6 +85,15 @@ export async function logoutAccount(): Promise<void> {
     return firebaseLogout();
   }
   await apiJson("/api/auth/logout", { method: "POST" });
+}
+
+export async function deleteSheet(ownerId: string): Promise<void> {
+  if (isFirebaseConfigured()) {
+    return firebaseDeleteSheet(ownerId);
+  }
+  await apiJson(`/api/sheets/${encodeURIComponent(ownerId)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function fetchSheet(ownerId: string): Promise<SheetRecord> {

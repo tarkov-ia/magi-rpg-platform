@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-http";
 import {
+  deleteSheetForOwner,
   getOrCreatePlayerSheet,
   getUserById,
   saveSheetForOwner,
@@ -132,4 +133,23 @@ export async function PATCH(
       err instanceof Error ? err.message : "Erro ao salvar a ficha.";
     return NextResponse.json({ error: msg }, { status: 404 });
   }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ ownerId: string }> }
+) {
+  const { user, errorResponse } = await requireSession();
+  if (errorResponse) return errorResponse;
+
+  if (user.role !== "admin") {
+    return NextResponse.json(
+      { error: "Apenas o Mestre (ADM) pode deletar fichas." },
+      { status: 403 }
+    );
+  }
+
+  const { ownerId } = await context.params;
+  await deleteSheetForOwner(ownerId);
+  return NextResponse.json({ ok: true, ownerId });
 }

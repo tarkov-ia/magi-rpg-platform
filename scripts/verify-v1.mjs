@@ -375,6 +375,24 @@ async function run() {
     const playerASheets = allAfter.filter((r) => r.ownerId === playerA.id);
     assert.strictEqual(playerASheets.length, 1, "Each player must have at most 1 character sheet");
 
+    // 10. ADM-only sheet deletion
+    const playerDelRes = await fetch(`${BASE_URL}/api/sheets/${playerB.id}`, {
+      method: "DELETE",
+      headers: { Cookie: cookieA },
+    });
+    assert.strictEqual(playerDelRes.status, 403, "Non-admin must be forbidden from deleting sheets");
+
+    const admDelRes = await fetch(`${BASE_URL}/api/sheets/${playerB.id}`, {
+      method: "DELETE",
+      headers: { Cookie: adminCookie },
+    });
+    assert.strictEqual(admDelRes.status, 200, "ADM must be able to delete a player sheet");
+
+    const afterDelList = await (
+      await fetch(`${BASE_URL}/api/sheets`, { headers: { Cookie: adminCookie } })
+    ).json();
+    assert(!afterDelList.records.some((r) => r.ownerId === playerB.id), "Deleted sheet must be gone from list");
+
     console.log("V1_FULL_HTTP_VERIFICATION_PASSED=true");
   } finally {
     server.kill("SIGTERM");

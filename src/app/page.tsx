@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { Crown, LogOut } from "lucide-react";
 import {
+  deleteSheet,
   fetchCurrentUser,
   getBackendMode,
   logoutAccount,
@@ -124,6 +125,15 @@ export default function HomePage() {
       prev.map((r) => (r.ownerId === ownerId ? { ...r, sheet: nextSheet } : r))
     );
     scheduleSave(ownerId, ownerEmail, nextSheet);
+  }
+
+  async function handleAdminDeleteSheet(ownerId: string) {
+    if (saveTimersRef.current[ownerId]) {
+      clearTimeout(saveTimersRef.current[ownerId]);
+      delete saveTimersRef.current[ownerId];
+    }
+    await deleteSheet(ownerId);
+    setAllRecords((prev) => prev.filter((r) => r.ownerId !== ownerId));
   }
 
   async function handleSubmitSheet() {
@@ -250,6 +260,7 @@ export default function HomePage() {
               records={allRecords}
               savingOwnerId={savingOwnerId}
               onSavePlayerSheet={handleAdminPlayerSheetChange}
+              onDeletePlayerSheet={handleAdminDeleteSheet}
             />
           ) : !ownRecord ? (
             <div className="magi-glass rounded-2xl p-8 text-center text-sm text-sky-100">

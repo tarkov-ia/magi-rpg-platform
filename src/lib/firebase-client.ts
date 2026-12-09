@@ -13,6 +13,7 @@ import {
 } from "firebase/auth";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getFirestore,
@@ -223,4 +224,9 @@ export function firebaseSubscribeAllSheets(
     records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     onList(records);
   });
+}
+
+export async function firebaseDeleteSheet(ownerId: string): Promise<void> {
+  const { db } = ensureFirebase();
+  await deleteDoc(doc(db, "sheets", ownerId));
 }
