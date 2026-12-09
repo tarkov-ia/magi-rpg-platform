@@ -55,15 +55,12 @@ function getDbPath(): string {
 }
 
 function getSessionSecret(): string {
-  if (process.env.MAGI_SESSION_SECRET) {
-    return process.env.MAGI_SESSION_SECRET;
+  const envSecret = process.env.MAGI_SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 32) {
+    return envSecret;
   }
   if (process.env.VERCEL) {
-    return (
-      process.env.VERCEL_PROJECT_ID ||
-      process.env.VERCEL_URL ||
-      "magi-vercel-fallback-secret"
-    );
+    throw new Error("MAGI_SESSION_SECRET não configurada em produção.");
   }
   if (!g.__magiRuntimeSecret) {
     // Persist a local dev secret in data/.secret so cookies survive server restarts locally
@@ -104,10 +101,15 @@ function normalizeEmail(email: string): string {
 }
 
 function ensureAdminSeeded(db: DatabaseSchema): boolean {
+  const envEmail = process.env.ADMIN_EMAIL?.trim();
+  const envPassword = process.env.ADMIN_PASSWORD?.trim();
+  if (process.env.VERCEL && (!envEmail || !envPassword)) {
+    return false;
+  }
   const adminEmail = normalizeEmail(
-    process.env.ADMIN_EMAIL || "doutorwesleymartins@gmail.com"
+    envEmail || "doutorwesleymartins@gmail.com"
   );
-  const adminPassword = process.env.ADMIN_PASSWORD || "123";
+  const adminPassword = envPassword || "123";
   const existing = db.users.find(
     (u) => normalizeEmail(u.email) === adminEmail
   );
@@ -130,7 +132,9 @@ function ensureAdminSeeded(db: DatabaseSchema): boolean {
 }
 
 function ensureDefaultPlayersSeeded(db: DatabaseSchema): boolean {
-  if (process.env.MAGI_SKIP_DEFAULT_PLAYERS === "1") return false;
+  if (process.env.VERCEL || process.env.MAGI_SKIP_DEFAULT_PLAYERS === "1") {
+    return false;
+  }
   const meiEmail = "mei@magi.com";
   let changed = false;
 
