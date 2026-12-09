@@ -182,20 +182,14 @@ export function AuthView({ mode, onAuthenticated }: AuthViewProps) {
             </button>
           </form>
 
-          {/* Local Mode Footer */}
+          {/* Mode Footer */}
           <div className="pt-3 border-t border-sky-400/20 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-sky-200/75">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-magi-gold" />
-                Modo: {mode === "firebase" ? "Firebase Tempo Real" : "Servidor Local Tempo Real"}
+                Modo: {mode === "firebase" ? "Firebase Tempo Real" : "Servidor Tempo Real"}
               </span>
             </div>
-            {mode === "local" && tab === "login" && (
-              <p className="text-xs text-sky-300/80 bg-sky-950/50 rounded-lg px-3 py-2 border border-sky-400/15">
-                ADM local padrão: <strong className="text-sky-100">mestre@magi.local</strong> • senha:{" "}
-                <strong className="text-sky-100">mestre-magi</strong>
-              </p>
-            )}
           </div>
         </div>
       </motion.div>

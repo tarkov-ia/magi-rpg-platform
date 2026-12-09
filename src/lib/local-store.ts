@@ -98,9 +98,9 @@ function normalizeEmail(email: string): string {
 
 function ensureAdminSeeded(db: DatabaseSchema): boolean {
   const adminEmail = normalizeEmail(
-    process.env.ADMIN_EMAIL || "mestre@magi.local"
+    process.env.ADMIN_EMAIL || "doutorwesleymartins@gmail.com"
   );
-  const adminPassword = process.env.ADMIN_PASSWORD || "mestre-magi";
+  const adminPassword = process.env.ADMIN_PASSWORD || "123";
   const existing = db.users.find(
     (u) => normalizeEmail(u.email) === adminEmail
   );
@@ -120,6 +120,38 @@ function ensureAdminSeeded(db: DatabaseSchema): boolean {
     passwordHash: hashPassword(adminPassword),
   });
   return true;
+}
+
+function ensureDefaultPlayersSeeded(db: DatabaseSchema): boolean {
+  if (process.env.MAGI_SKIP_DEFAULT_PLAYERS === "1") return false;
+  const meiEmail = "mei@magi.com";
+  let changed = false;
+
+  let meiUser = db.users.find((u) => normalizeEmail(u.email) === meiEmail);
+  if (!meiUser) {
+    meiUser = {
+      id: "player-mei",
+      email: meiEmail,
+      role: "player",
+      createdAt: new Date().toISOString(),
+      passwordHash: hashPassword("123"),
+    };
+    db.users.push(meiUser);
+    changed = true;
+  }
+
+  if (!db.sheets[meiUser.id]) {
+    db.sheets[meiUser.id] = {
+      ownerId: meiUser.id,
+      ownerEmail: meiUser.email,
+      updatedAt: meiUser.createdAt,
+      updatedBy: meiUser.email,
+      sheet: createDefaultSheet(),
+    };
+    changed = true;
+  }
+
+  return changed;
 }
 
 function readDb(): DatabaseSchema {
@@ -143,7 +175,9 @@ function readDb(): DatabaseSchema {
     }
   }
 
-  if (ensureAdminSeeded(db) || !fs.existsSync(dbPath)) {
+  const seededAdmin = ensureAdminSeeded(db);
+  const seededPlayers = ensureDefaultPlayersSeeded(db);
+  if (seededAdmin || seededPlayers || !fs.existsSync(dbPath)) {
     writeDbAtomic(db);
   }
   return db;

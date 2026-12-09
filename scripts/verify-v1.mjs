@@ -55,6 +55,7 @@ async function run() {
       ...process.env,
       MAGI_DB_PATH: TEST_DB_PATH,
       MAGI_SESSION_SECRET: "verify-secret-key-12345",
+      MAGI_SKIP_DEFAULT_PLAYERS: "1",
       ADMIN_EMAIL: "mestre@magi.local",
       ADMIN_PASSWORD: "mestre-magi",
     },
