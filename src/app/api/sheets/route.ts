@@ -13,6 +13,6 @@ export async function GET() {
     );
   }
 
-  const records = listAllSheets();
+  const records = await listAllSheets();
   return NextResponse.json({ records });
 }

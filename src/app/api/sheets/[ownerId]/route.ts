@@ -24,7 +24,7 @@ export async function GET(
     );
   }
 
-  const owner = getUserById(ownerId);
+  const owner = await getUserById(ownerId);
   if (!owner) {
     return NextResponse.json(
       { error: "Jogador não encontrado." },
@@ -32,7 +32,7 @@ export async function GET(
     );
   }
 
-  const record = getPlayerSheet(owner.id);
+  const record = await getPlayerSheet(owner.id);
   return NextResponse.json({ record });
 }
 
@@ -51,7 +51,7 @@ export async function POST(
     );
   }
 
-  const owner = getUserById(ownerId);
+  const owner = await getUserById(ownerId);
   if (!owner) {
     return NextResponse.json(
       { error: "Jogador não encontrado." },

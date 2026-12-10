@@ -1,3 +1,4 @@
+import { get as blobGet, put as blobPut } from "@vercel/blob";
 import crypto from "crypto";
 import { EventEmitter } from "events";
 import fs from "fs";
@@ -47,6 +48,12 @@ const g = globalThis as unknown as {
 export const sheetBus: EventEmitter =
   g.__magiSheetBus || (g.__magiSheetBus = new EventEmitter());
 sheetBus.setMaxListeners(100);
+
+const BLOB_DB_PATH = "magi-rpg/db.json";
+
+function useVercelBlob(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
 
 function getDbPath(): string {
   if (process.env.MAGI_DB_PATH) return process.env.MAGI_DB_PATH;
@@ -202,7 +209,59 @@ function writeDbAtomic(db: DatabaseSchema): void {
   fs.renameSync(tmpPath, dbPath);
 }
 
-async function withWriteLock<T>(fn: (db: DatabaseSchema) => T): Promise<T> {
+async function readDbAsync(): Promise<DatabaseSchema> {
+  if (!useVercelBlob()) {
+    return readDb();
+  }
+
+  let db: DatabaseSchema = { users: [], sheets: {} };
+  let existed = false;
+  try {
+    const res = await blobGet(BLOB_DB_PATH, {
+      access: "private",
+      useCache: false,
+    });
+    if (res && res.statusCode === 200 && res.stream) {
+      existed = true;
+      const raw = await new Response(res.stream).text();
+      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+      db = {
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        sheets:
+          parsed.sheets && typeof parsed.sheets === "object"
+            ? parsed.sheets
+            : {},
+      };
+    }
+  } catch {
+    db = { users: [], sheets: {} };
+  }
+
+  const seededAdmin = ensureAdminSeeded(db);
+  const seededPlayers = ensureDefaultPlayersSeeded(db);
+  if (seededAdmin || seededPlayers || !existed) {
+    await writeDbAsync(db);
+  }
+  return db;
+}
+
+async function writeDbAsync(db: DatabaseSchema): Promise<void> {
+  if (!useVercelBlob()) {
+    writeDbAtomic(db);
+    return;
+  }
+  await blobPut(BLOB_DB_PATH, JSON.stringify(db, null, 2), {
+    access: "private",
+    allowOverwrite: true,
+    addRandomSuffix: false,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+}
+
+async function withWriteLock<T>(
+  fn: (db: DatabaseSchema) => T | Promise<T>
+): Promise<T> {
   const prev = g.__magiWriteLock || Promise.resolve();
   let release!: () => void;
   g.__magiWriteLock = new Promise<void>((resolve) => {
@@ -210,9 +269,9 @@ async function withWriteLock<T>(fn: (db: DatabaseSchema) => T): Promise<T> {
   });
   await prev;
   try {
-    const db = readDb();
-    const res = fn(db);
-    writeDbAtomic(db);
+    const db = await readDbAsync();
+    const res = await fn(db);
+    await writeDbAsync(db);
     return res;
   } finally {
     release();
@@ -291,6 +350,7 @@ export function getSessionFromCookieValue(
 export const SESSION_COOKIE_OPTIONS = {
   httpOnly: true,
   sameSite: "lax" as const,
+  secure: Boolean(process.env.VERCEL),
   path: "/",
   maxAge: SESSION_MAX_AGE_SEC,
 };
@@ -347,7 +407,7 @@ export async function loginUser(
   const password = rawPassword.trim();
   if (!email || !password) return null;
 
-  const db = readDb();
+  const db = await readDbAsync();
   const found = db.users.find((u) => normalizeEmail(u.email) === email);
   if (!found || !verifyPassword(password, found.passwordHash)) {
     return null;
@@ -355,14 +415,14 @@ export async function loginUser(
   return toPublicUser(found);
 }
 
-export function getUserById(id: string): UserProfile | null {
-  const db = readDb();
+export async function getUserById(id: string): Promise<UserProfile | null> {
+  const db = await readDbAsync();
   const found = db.users.find((u) => u.id === id);
   return found ? toPublicUser(found) : null;
 }
 
-export function listAllSheets(): SheetRecord[] {
-  const db = readDb();
+export async function listAllSheets(): Promise<SheetRecord[]> {
+  const db = await readDbAsync();
   const list = Object.values(db.sheets).map((rec) => ({
     ...rec,
     sheet: sanitizeSheet(rec.sheet),
@@ -371,8 +431,10 @@ export function listAllSheets(): SheetRecord[] {
   return list;
 }
 
-export function getPlayerSheet(ownerId: string): SheetRecord | null {
-  const db = readDb();
+export async function getPlayerSheet(
+  ownerId: string
+): Promise<SheetRecord | null> {
+  const db = await readDbAsync();
   const existing = db.sheets[ownerId];
   if (!existing) return null;
   return {
@@ -385,7 +447,7 @@ export async function getOrCreatePlayerSheet(
   ownerId: string,
   ownerEmail: string
 ): Promise<SheetRecord> {
-  const db = readDb();
+  const db = await readDbAsync();
   const existing = db.sheets[ownerId];
   if (existing) {
     return {

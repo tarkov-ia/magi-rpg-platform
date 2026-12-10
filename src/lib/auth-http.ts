@@ -25,7 +25,7 @@ export async function requireSession(): Promise<
       ),
     };
   }
-  const user = getUserById(session.userId);
+  const user = await getUserById(session.userId);
   if (!user) {
     return {
       session: null,
