@@ -9,11 +9,21 @@ export function SinbadCelebrationModal({
   characterName,
   onGoToConsult,
   onClose,
+  badge = "Ficha Concluída!",
+  message,
+  primaryLabel = "Consultar Ficha Completa",
+  secondaryLabel = "Fechar",
 }: {
   characterName: string;
   onGoToConsult: () => void;
   onClose: () => void;
+  badge?: string;
+  message?: string;
+  primaryLabel?: string;
+  secondaryLabel?: string;
 }) {
+  const defaultMsg = `“Parabéns${characterName ? `, ${characterName}` : ""}! Você criou sua ficha e os Rukh já reconhecem o seu caminho. Clique abaixo para consultar a sua ficha completa!”`;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
       <motion.div
@@ -43,12 +53,10 @@ export function SinbadCelebrationModal({
             <div className="hidden sm:block absolute -left-2.5 top-8 w-4 h-4 bg-sky-50 border-l-2 border-b-2 border-magi-gold rotate-45" />
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 mb-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              Ficha Concluída!
+              {badge}
             </div>
             <p className="font-serif text-sm sm:text-base font-bold leading-snug text-slate-900">
-              “Parabéns{characterName ? `, ${characterName}` : ""}! Você criou sua
-              ficha e os Rukh já reconhecem o seu caminho. Clique abaixo para
-              consultar a sua ficha completa!”
+              {message || defaultMsg}
             </p>
           </motion.div>
         </div>
@@ -59,14 +67,14 @@ export function SinbadCelebrationModal({
             onClick={onClose}
             className="rounded-xl border border-sky-400/35 px-4 py-2.5 text-sm font-semibold text-sky-100 hover:bg-sky-900/50 transition"
           >
-            Continuar editando
+            {secondaryLabel}
           </button>
           <button
             type="button"
             onClick={onGoToConsult}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-sky-500 to-cyan-500 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-sky-900/40 hover:brightness-110 transition"
           >
-            Consultar Ficha Completa
+            {primaryLabel}
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

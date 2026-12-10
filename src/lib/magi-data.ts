@@ -39,6 +39,12 @@ export interface BackgroundEntry {
   custom: boolean;
 }
 
+export interface SheetUpgradeNotice {
+  id: string;
+  summary: string;
+  at: string;
+}
+
 export interface MagiSheet {
   identity: SheetIdentity;
   attributes: Record<string, number>;
@@ -67,6 +73,7 @@ export interface MagiSheet {
     attrMax: 4 | 5 | 6;
     abilMax: 4 | 5 | 6;
   };
+  lastUpgrade: SheetUpgradeNotice | null;
 }
 
 export interface SheetRecord {
@@ -684,6 +691,7 @@ export function createDefaultSheet(jogadorName = ""): MagiSheet {
       attrMax: 4,
       abilMax: 4,
     },
+    lastUpgrade: null,
   };
 }
 
@@ -827,6 +835,16 @@ export function sanitizeSheet(raw: unknown): MagiSheet {
       attrMax: up.attrMax === 5 || up.attrMax === 6 ? up.attrMax : 4,
       abilMax: up.abilMax === 5 || up.abilMax === 6 ? up.abilMax : 4,
     };
+  }
+  if (src.lastUpgrade && typeof src.lastUpgrade === "object") {
+    const lu = src.lastUpgrade as Record<string, unknown>;
+    if (typeof lu.id === "string" && typeof lu.summary === "string" && lu.summary.trim()) {
+      fallback.lastUpgrade = {
+        id: lu.id.slice(0, 80),
+        summary: lu.summary.slice(0, 320),
+        at: typeof lu.at === "string" ? lu.at.slice(0, 64) : new Date().toISOString(),
+      };
+    }
   }
   return fallback;
 }

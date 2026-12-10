@@ -349,6 +349,11 @@ async function run() {
           magoi: { ...playerTamperRec.sheet.magoi, max: 11, maxOverridden: true },
           rukh: 9,
           willpowerPerm: 8,
+          lastUpgrade: {
+            id: "upg-test-1",
+            summary: "Atributos (até 5° ponto), Rukh (6 → 9)",
+            at: new Date().toISOString(),
+          },
         },
       }),
     });
@@ -359,6 +364,32 @@ async function run() {
     assert.strictEqual(admUpgradeRec.sheet.magoi.max, 11);
     assert.strictEqual(admUpgradeRec.sheet.rukh, 9);
     assert.strictEqual(admUpgradeRec.sheet.willpowerPerm, 8);
+    assert.strictEqual(admUpgradeRec.sheet.lastUpgrade?.id, "upg-test-1");
+
+    // Player submits, and a late player PATCH with status:"draft" cannot revert submitted
+    const subRes2 = await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({
+        sheet: { ...admUpgradeRec.sheet, status: "submitted", completed: true },
+      }),
+    });
+    assert.strictEqual(subRes2.status, 200);
+    const lateDraftPatch = await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({
+        sheet: { ...admUpgradeRec.sheet, status: "draft", lastUpgrade: null },
+      }),
+    });
+    const { record: afterLatePatch } = await lateDraftPatch.json();
+    assert.strictEqual(afterLatePatch.sheet.status, "submitted", "Late draft PATCH must not revert submitted");
+    assert.strictEqual(afterLatePatch.sheet.lastUpgrade?.id, "upg-test-1", "Player must not clear lastUpgrade");
+
+    const freshGetA = await (
+      await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, { headers: { Cookie: cookieA } })
+    ).json();
+    assert.strictEqual(freshGetA.record.sheet.status, "submitted", "Fresh GET after submit must stay submitted");
 
     // 9. Max 1 character per player: duplicate registration -> 409, and exactly 1 sheet per ownerId
     const dupRegRes = await fetch(`${BASE_URL}/api/auth/register`, {

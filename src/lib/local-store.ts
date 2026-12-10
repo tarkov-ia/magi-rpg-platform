@@ -1,4 +1,9 @@
-import { get as blobGet, put as blobPut } from "@vercel/blob";
+import {
+  del as blobDel,
+  get as blobGet,
+  list as blobList,
+  put as blobPut,
+} from "@vercel/blob";
 import crypto from "crypto";
 import { EventEmitter } from "events";
 import fs from "fs";
@@ -49,7 +54,13 @@ export const sheetBus: EventEmitter =
   g.__magiSheetBus || (g.__magiSheetBus = new EventEmitter());
 sheetBus.setMaxListeners(100);
 
-const BLOB_DB_PATH = "magi-rpg/db.json";
+const BLOB_LEGACY_DB_PATH = "magi-rpg/db.json";
+const BLOB_USERS_PATH = "magi-rpg/users.json";
+const BLOB_SHEETS_PREFIX = "magi-rpg/sheets/";
+
+function sheetBlobPath(ownerId: string): string {
+  return `${BLOB_SHEETS_PREFIX}${ownerId}.json`;
+}
 
 function useVercelBlob(): boolean {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -209,40 +220,59 @@ function writeDbAtomic(db: DatabaseSchema): void {
   fs.renameSync(tmpPath, dbPath);
 }
 
+async function blobReadJson<T>(pathname: string): Promise<T | null> {
+  try {
+    const res = await blobGet(pathname, { access: "private", useCache: false });
+    if (res && res.statusCode === 200 && res.stream) {
+      const raw = await new Response(res.stream).text();
+      return JSON.parse(raw) as T;
+    }
+  } catch {
+    // Missing or unreadable blob
+  }
+  return null;
+}
+
+async function blobWriteJson(pathname: string, data: unknown): Promise<void> {
+  await blobPut(pathname, JSON.stringify(data, null, 2), {
+    access: "private",
+    allowOverwrite: true,
+    addRandomSuffix: false,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+}
+
+async function readBlobUsers(): Promise<StoredUser[]> {
+  let users = await blobReadJson<StoredUser[]>(BLOB_USERS_PATH);
+  let needsWrite = false;
+
+  if (!Array.isArray(users)) {
+    const legacy = await blobReadJson<Partial<DatabaseSchema>>(BLOB_LEGACY_DB_PATH);
+    users = Array.isArray(legacy?.users) ? legacy.users : [];
+    needsWrite = true;
+    if (legacy?.sheets && typeof legacy.sheets === "object") {
+      await Promise.all(
+        Object.entries(legacy.sheets).map(([id, rec]) =>
+          blobWriteJson(sheetBlobPath(id), rec)
+        )
+      );
+    }
+  }
+
+  const tempDb: DatabaseSchema = { users, sheets: {} };
+  if (ensureAdminSeeded(tempDb) || needsWrite) {
+    await blobWriteJson(BLOB_USERS_PATH, tempDb.users);
+  }
+  return tempDb.users;
+}
+
 async function readDbAsync(): Promise<DatabaseSchema> {
   if (!useVercelBlob()) {
     return readDb();
   }
-
-  let db: DatabaseSchema = { users: [], sheets: {} };
-  let existed = false;
-  try {
-    const res = await blobGet(BLOB_DB_PATH, {
-      access: "private",
-      useCache: false,
-    });
-    if (res && res.statusCode === 200 && res.stream) {
-      existed = true;
-      const raw = await new Response(res.stream).text();
-      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-      db = {
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        sheets:
-          parsed.sheets && typeof parsed.sheets === "object"
-            ? parsed.sheets
-            : {},
-      };
-    }
-  } catch {
-    db = { users: [], sheets: {} };
-  }
-
-  const seededAdmin = ensureAdminSeeded(db);
-  const seededPlayers = ensureDefaultPlayersSeeded(db);
-  if (seededAdmin || seededPlayers || !existed) {
-    await writeDbAsync(db);
-  }
-  return db;
+  const users = await readBlobUsers();
+  return { users, sheets: {} };
 }
 
 async function writeDbAsync(db: DatabaseSchema): Promise<void> {
@@ -250,13 +280,7 @@ async function writeDbAsync(db: DatabaseSchema): Promise<void> {
     writeDbAtomic(db);
     return;
   }
-  await blobPut(BLOB_DB_PATH, JSON.stringify(db, null, 2), {
-    access: "private",
-    allowOverwrite: true,
-    addRandomSuffix: false,
-    contentType: "application/json",
-    cacheControlMaxAge: 60,
-  });
+  await blobWriteJson(BLOB_USERS_PATH, db.users);
 }
 
 async function withWriteLock<T>(
@@ -368,7 +392,7 @@ export async function registerPlayer(
     throw new Error("A senha precisa ter pelo menos 3 caracteres.");
   }
 
-  return withWriteLock((db) => {
+  return withWriteLock(async (db) => {
     if (db.users.some((u) => normalizeEmail(u.email) === email)) {
       throw new ConflictError("Este e-mail já está cadastrado.");
     }
@@ -392,7 +416,11 @@ export async function registerPlayer(
       updatedBy: email,
       sheet,
     };
-    db.sheets[id] = record;
+    if (useVercelBlob()) {
+      await blobWriteJson(sheetBlobPath(id), record);
+    } else {
+      db.sheets[id] = record;
+    }
 
     sheetBus.emit("sheet-updated", { ownerId: id, record });
     return { user: toPublicUser(newUser), sheetRecord: record };
@@ -422,6 +450,19 @@ export async function getUserById(id: string): Promise<UserProfile | null> {
 }
 
 export async function listAllSheets(): Promise<SheetRecord[]> {
+  if (useVercelBlob()) {
+    await readBlobUsers();
+    const { blobs } = await blobList({ prefix: BLOB_SHEETS_PREFIX });
+    const records = await Promise.all(
+      blobs.map((b) => blobReadJson<SheetRecord>(b.pathname))
+    );
+    const list = records
+      .filter((rec): rec is SheetRecord => Boolean(rec && rec.ownerId))
+      .map((rec) => ({ ...rec, sheet: sanitizeSheet(rec.sheet) }));
+    list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return list;
+  }
+
   const db = await readDbAsync();
   const list = Object.values(db.sheets).map((rec) => ({
     ...rec,
@@ -434,6 +475,12 @@ export async function listAllSheets(): Promise<SheetRecord[]> {
 export async function getPlayerSheet(
   ownerId: string
 ): Promise<SheetRecord | null> {
+  if (useVercelBlob()) {
+    const existing = await blobReadJson<SheetRecord>(sheetBlobPath(ownerId));
+    if (!existing) return null;
+    return { ...existing, sheet: sanitizeSheet(existing.sheet) };
+  }
+
   const db = await readDbAsync();
   const existing = db.sheets[ownerId];
   if (!existing) return null;
@@ -447,22 +494,15 @@ export async function getOrCreatePlayerSheet(
   ownerId: string,
   ownerEmail: string
 ): Promise<SheetRecord> {
-  const db = await readDbAsync();
-  const existing = db.sheets[ownerId];
-  if (existing) {
-    return {
-      ...existing,
-      sheet: sanitizeSheet(existing.sheet),
-    };
-  }
+  const existing = await getPlayerSheet(ownerId);
+  if (existing) return existing;
 
-  return withWriteLock((lockedDb) => {
-    const again = lockedDb.sheets[ownerId];
+  return withWriteLock(async (lockedDb) => {
+    const again = useVercelBlob()
+      ? await blobReadJson<SheetRecord>(sheetBlobPath(ownerId))
+      : lockedDb.sheets[ownerId];
     if (again) {
-      return {
-        ...again,
-        sheet: sanitizeSheet(again.sheet),
-      };
+      return { ...again, sheet: sanitizeSheet(again.sheet) };
     }
     const now = new Date().toISOString();
     const record: SheetRecord = {
@@ -472,7 +512,46 @@ export async function getOrCreatePlayerSheet(
       updatedBy: ownerEmail,
       sheet: createDefaultSheet(),
     };
-    lockedDb.sheets[ownerId] = record;
+    if (useVercelBlob()) {
+      await blobWriteJson(sheetBlobPath(ownerId), record);
+    } else {
+      lockedDb.sheets[ownerId] = record;
+    }
+    return record;
+  });
+}
+
+export async function updateSheetForOwner(
+  ownerId: string,
+  updatedByEmail: string,
+  updater: (existing: SheetRecord | null) => unknown
+): Promise<SheetRecord> {
+  return withWriteLock(async (db) => {
+    const owner = db.users.find((u) => u.id === ownerId);
+    if (!owner) {
+      throw new Error("Jogador não encontrado.");
+    }
+    const rawExisting = useVercelBlob()
+      ? await blobReadJson<SheetRecord>(sheetBlobPath(ownerId))
+      : db.sheets[ownerId] || null;
+    const existing = rawExisting
+      ? { ...rawExisting, sheet: sanitizeSheet(rawExisting.sheet) }
+      : null;
+
+    const nextSheet = sanitizeSheet(updater(existing));
+    const record: SheetRecord = {
+      ownerId,
+      ownerEmail: owner.email,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedByEmail,
+      sheet: nextSheet,
+    };
+    if (useVercelBlob()) {
+      await blobWriteJson(sheetBlobPath(ownerId), record);
+    } else {
+      db.sheets[ownerId] = record;
+    }
+    sheetBus.emit("sheet-updated", { ownerId, record });
     return record;
   });
 }
@@ -482,27 +561,16 @@ export async function saveSheetForOwner(
   rawSheet: unknown,
   updatedByEmail: string
 ): Promise<SheetRecord> {
-  const sanitized: MagiSheet = sanitizeSheet(rawSheet);
-  return withWriteLock((db) => {
-    const owner = db.users.find((u) => u.id === ownerId);
-    if (!owner) {
-      throw new Error("Jogador não encontrado.");
-    }
-    const record: SheetRecord = {
-      ownerId,
-      ownerEmail: owner.email,
-      updatedAt: new Date().toISOString(),
-      updatedBy: updatedByEmail,
-      sheet: sanitized,
-    };
-    db.sheets[ownerId] = record;
-    sheetBus.emit("sheet-updated", { ownerId, record });
-    return record;
-  });
+  return updateSheetForOwner(ownerId, updatedByEmail, () => rawSheet);
 }
 
 export async function deleteSheetForOwner(ownerId: string): Promise<boolean> {
-  return withWriteLock((db) => {
+  return withWriteLock(async (db) => {
+    if (useVercelBlob()) {
+      await blobDel(sheetBlobPath(ownerId)).catch(() => {});
+      sheetBus.emit("sheet-deleted", { ownerId });
+      return true;
+    }
     if (!db.sheets[ownerId]) return false;
     delete db.sheets[ownerId];
     sheetBus.emit("sheet-deleted", { ownerId });

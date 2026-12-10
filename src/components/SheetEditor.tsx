@@ -163,7 +163,19 @@ export function SheetEditor({
     }
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
     setResetArmed(false);
-    onChange(createDefaultSheet(sheet.identity.jogador));
+    const fresh = createDefaultSheet(sheet.identity.jogador);
+    onChange({
+      ...fresh,
+      upgrades: sheet.upgrades,
+      rukh: sheet.rukh,
+      willpowerPerm: sheet.willpowerPerm,
+      willpowerTemp: Array.from({ length: 10 }, (_, i) => i < sheet.willpowerPerm),
+      inventory: sheet.inventory,
+      status: sheet.status,
+      completed: sheet.completed,
+      editRequestedAt: sheet.editRequestedAt,
+      lastUpgrade: sheet.lastUpgrade,
+    });
   }
 
   function openTooltip(el: HTMLElement, key: string, label: string, tip: string, pinned: boolean) {

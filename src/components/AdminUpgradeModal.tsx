@@ -25,6 +25,7 @@ export function AdminUpgradeModal({
   const [attrMax, setAttrMax] = useState<4 | 5 | 6>(4);
   const [abilMax, setAbilMax] = useState<4 | 5 | 6>(4);
   const [magoiMax, setMagoiMax] = useState(8);
+  const [magoiPerTurn, setMagoiPerTurn] = useState(1);
   const [rukh, setRukh] = useState(5);
   const [willpowerPerm, setWillpowerPerm] = useState(5);
 
@@ -33,6 +34,7 @@ export function AdminUpgradeModal({
     setAttrMax(record.sheet.upgrades?.attrMax ?? 4);
     setAbilMax(record.sheet.upgrades?.abilMax ?? 4);
     setMagoiMax(record.sheet.magoi.max);
+    setMagoiPerTurn(record.sheet.magoi.perTurn ?? 1);
     setRukh(record.sheet.rukh);
     setWillpowerPerm(record.sheet.willpowerPerm);
   }, [record]);
@@ -57,6 +59,30 @@ export function AdminUpgradeModal({
       return v;
     });
 
+    const prevAttrMax = record.sheet.upgrades?.attrMax ?? 4;
+    const prevAbilMax = record.sheet.upgrades?.abilMax ?? 4;
+    const prevPerTurn = record.sheet.magoi.perTurn ?? 1;
+
+    const changes: string[] = [];
+    if (attrMax !== prevAttrMax) changes.push(`Atributos (até ${attrMax}° ponto)`);
+    if (abilMax !== prevAbilMax) changes.push(`Perícias/Habilidades (até ${abilMax}° ponto)`);
+    if (clampedMax !== prevMax) changes.push(`Reserva de Magoi (${prevMax} → ${clampedMax})`);
+    if (magoiPerTurn !== prevPerTurn) changes.push(`Magoi por Turno (${magoiPerTurn})`);
+    if (rukh !== record.sheet.rukh) changes.push(`Rukh (${record.sheet.rukh} → ${rukh})`);
+    if (willpowerPerm !== prevPerm) changes.push(`Determinação Permanente (${prevPerm} → ${willpowerPerm})`);
+
+    const nextUpgrade =
+      changes.length > 0
+        ? {
+            id:
+              typeof crypto !== "undefined" && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `upg-${Date.now()}`,
+            summary: changes.join(", "),
+            at: new Date().toISOString(),
+          }
+        : record.sheet.lastUpgrade;
+
     onApply(record.ownerId, record.ownerEmail, {
       ...record.sheet,
       upgrades: {
@@ -66,12 +92,14 @@ export function AdminUpgradeModal({
       magoi: {
         ...record.sheet.magoi,
         max: clampedMax,
+        perTurn: magoiPerTurn,
         maxOverridden: clampedMax !== prevMax ? true : record.sheet.magoi.maxOverridden,
         boxes: nextBoxes,
       },
       rukh,
       willpowerPerm,
       willpowerTemp: nextWillpowerTemp,
+      lastUpgrade: nextUpgrade,
     });
     onClose();
   }
@@ -189,6 +217,34 @@ export function AdminUpgradeModal({
                     +{delta}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* 3b. Gasto de Magoi por Turno */}
+            <div className="magi-card rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-serif font-bold text-sky-100">
+                  Magoi por Turno
+                </p>
+                <p className="text-xs text-sky-200/75">
+                  Atual: <strong className="text-white">{magoiPerTurn}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMagoiPerTurn((p) => Math.max(0, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-300/35 bg-sky-950/50 px-2.5 py-1 text-xs font-bold text-sky-100"
+                >
+                  <Minus className="w-3 h-3" />1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMagoiPerTurn((p) => Math.min(99, p + 1))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-300/35 bg-sky-500/20 px-2.5 py-1 text-xs font-bold text-sky-100"
+                >
+                  <Plus className="w-3 h-3" />1
+                </button>
               </div>
             </div>
 

@@ -5,9 +5,9 @@ import {
   getOrCreatePlayerSheet,
   getPlayerSheet,
   getUserById,
-  saveSheetForOwner,
+  updateSheetForOwner,
 } from "@/lib/local-store";
-import { MagiSheet, sanitizeSheet } from "@/lib/magi-data";
+import { createDefaultSheet, MagiSheet, sanitizeSheet } from "@/lib/magi-data";
 
 export async function GET(
   _req: Request,
@@ -90,71 +90,65 @@ export async function PATCH(
   }
 
   try {
-    let payloadToSave: unknown = body.sheet;
+    const record = await updateSheetForOwner(ownerId, user.email, (existingRec) => {
+      if (user.role === "admin") {
+        return body.sheet;
+      }
 
-    if (user.role !== "admin") {
-      const existing = await getOrCreatePlayerSheet(ownerId, user.email);
+      const base = existingRec?.sheet ?? createDefaultSheet();
       const incoming = sanitizeSheet(body.sheet);
 
-      if (existing.sheet.status !== "draft") {
+      if (base.status !== "draft") {
         const canRequestEdit =
-          existing.sheet.status === "submitted" &&
-          incoming.status === "edit_requested";
+          base.status === "submitted" && incoming.status === "edit_requested";
 
         const merged: MagiSheet = {
-          ...existing.sheet,
+          ...base,
           identity: {
-            ...existing.sheet.identity,
+            ...base.identity,
             avatarUrl: incoming.identity.avatarUrl,
           },
           healthDamage: incoming.healthDamage,
           willpowerTemp: incoming.willpowerTemp,
           magoi: {
-            ...existing.sheet.magoi,
+            ...base.magoi,
             boxes: incoming.magoi.boxes,
           },
           inventory: incoming.inventory,
-          upgrades: existing.sheet.upgrades,
-          rukh: existing.sheet.rukh,
-          willpowerPerm: existing.sheet.willpowerPerm,
-          status: canRequestEdit ? "edit_requested" : existing.sheet.status,
+          upgrades: base.upgrades,
+          rukh: base.rukh,
+          willpowerPerm: base.willpowerPerm,
+          lastUpgrade: base.lastUpgrade,
+          status: canRequestEdit ? "edit_requested" : base.status,
           editRequestedAt: canRequestEdit
             ? new Date().toISOString()
-            : existing.sheet.editRequestedAt,
+            : base.editRequestedAt,
         };
-        payloadToSave = merged;
-      } else {
-        const nextStatus =
-          incoming.status === "submitted" ? "submitted" : "draft";
-        const clampedAttributes: Record<string, number> = {};
-        for (const [k, v] of Object.entries(incoming.attributes)) {
-          clampedAttributes[k] = Math.max(
-            1,
-            Math.min(existing.sheet.upgrades.attrMax, v)
-          );
-        }
-        const clampedAbilities: Record<string, number> = {};
-        for (const [k, v] of Object.entries(incoming.abilities)) {
-          clampedAbilities[k] = Math.max(
-            0,
-            Math.min(existing.sheet.upgrades.abilMax, v)
-          );
-        }
-        payloadToSave = {
-          ...incoming,
-          attributes: clampedAttributes,
-          abilities: clampedAbilities,
-          upgrades: existing.sheet.upgrades,
-          rukh: existing.sheet.rukh,
-          willpowerPerm: existing.sheet.willpowerPerm,
-          status: nextStatus,
-          completed: nextStatus === "submitted",
-          editRequestedAt: null,
-        };
+        return merged;
       }
-    }
 
-    const record = await saveSheetForOwner(ownerId, payloadToSave, user.email);
+      const nextStatus = incoming.status === "submitted" ? "submitted" : "draft";
+      const clampedAttributes: Record<string, number> = {};
+      for (const [k, v] of Object.entries(incoming.attributes)) {
+        clampedAttributes[k] = Math.max(1, Math.min(base.upgrades.attrMax, v));
+      }
+      const clampedAbilities: Record<string, number> = {};
+      for (const [k, v] of Object.entries(incoming.abilities)) {
+        clampedAbilities[k] = Math.max(0, Math.min(base.upgrades.abilMax, v));
+      }
+      return {
+        ...incoming,
+        attributes: clampedAttributes,
+        abilities: clampedAbilities,
+        upgrades: base.upgrades,
+        rukh: base.rukh,
+        willpowerPerm: base.willpowerPerm,
+        lastUpgrade: base.lastUpgrade,
+        status: nextStatus,
+        completed: nextStatus === "submitted",
+        editRequestedAt: null,
+      };
+    });
     return NextResponse.json({ record });
   } catch (err) {
     const msg =

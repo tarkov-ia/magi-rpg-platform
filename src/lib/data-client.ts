@@ -168,9 +168,20 @@ export function subscribeOwnSheet(
   }
 
   let closed = false;
+  let lastSig = "";
+  const emitOwn = (rec: SheetRecord | null) => {
+    if (closed) return;
+    const sig = rec
+      ? `${rec.updatedAt}|${rec.sheet.status}|${rec.sheet.lastUpgrade?.id || ""}`
+      : "null";
+    if (sig === lastSig) return;
+    lastSig = sig;
+    onUpdate(rec);
+  };
+
   fetchSheet(ownerId)
     .then((rec) => {
-      if (!closed) onUpdate(rec);
+      emitOwn(rec);
     })
     .catch((err) => {
       if (!closed) {
@@ -188,7 +199,7 @@ export function subscribeOwnSheet(
         record: SheetRecord;
       };
       if (payload.ownerId === ownerId && payload.record) {
-        onUpdate({
+        emitOwn({
           ...payload.record,
           sheet: sanitizeSheet(payload.record.sheet),
         });
@@ -203,15 +214,27 @@ export function subscribeOwnSheet(
         ownerId: string;
       };
       if (payload.ownerId === ownerId) {
-        onUpdate(null);
+        emitOwn(null);
       }
     } catch {
       // Ignore malformed SSE event
     }
   });
 
+  // Fallback sync for serverless environments where SSE cannot bridge separate instances
+  const pollTimer = setInterval(() => {
+    if (closed) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+    fetchSheet(ownerId)
+      .then((rec) => emitOwn(rec))
+      .catch(() => {});
+  }, 3000);
+
   return () => {
     closed = true;
+    clearInterval(pollTimer);
     es.close();
   };
 }
@@ -226,13 +249,19 @@ export function subscribeAllSheets(
 
   let closed = false;
   let current: SheetRecord[] = [];
+  let lastListSig = "";
+  const emitList = (list: SheetRecord[]) => {
+    if (closed) return;
+    const sig = list.map((r) => `${r.ownerId}:${r.updatedAt}`).join(",");
+    if (sig === lastListSig) return;
+    lastListSig = sig;
+    current = list;
+    onList(current);
+  };
 
   fetchAllSheets()
     .then((list) => {
-      if (!closed) {
-        current = list;
-        onList(current);
-      }
+      emitList(list);
     })
     .catch((err) => {
       if (!closed) {
@@ -255,13 +284,12 @@ export function subscribeAllSheets(
         sheet: sanitizeSheet(payload.record.sheet),
       };
       const idx = current.findIndex((r) => r.ownerId === incoming.ownerId);
-      if (idx >= 0) {
-        current = current.map((r, i) => (i === idx ? incoming : r));
-      } else {
-        current = [incoming, ...current];
-      }
-      current.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      onList(current);
+      const next =
+        idx >= 0
+          ? current.map((r, i) => (i === idx ? incoming : r))
+          : [incoming, ...current];
+      next.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      emitList(next);
     } catch {
       // Ignore malformed SSE event
     }
@@ -271,15 +299,25 @@ export function subscribeAllSheets(
       const payload = JSON.parse((ev as MessageEvent).data) as {
         ownerId: string;
       };
-      current = current.filter((r) => r.ownerId !== payload.ownerId);
-      onList(current);
+      emitList(current.filter((r) => r.ownerId !== payload.ownerId));
     } catch {
       // Ignore malformed SSE event
     }
   });
 
+  const pollTimer = setInterval(() => {
+    if (closed) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return;
+    }
+    fetchAllSheets()
+      .then((list) => emitList(list))
+      .catch(() => {});
+  }, 4000);
+
   return () => {
     closed = true;
+    clearInterval(pollTimer);
     es.close();
   };
 }

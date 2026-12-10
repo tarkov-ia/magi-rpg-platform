@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
+  Backpack,
   Bell,
   Check,
   CheckCircle2,
@@ -14,14 +15,17 @@ import {
   Edit3,
   Eye,
   HeartPulse,
+  Lock,
   Search,
   Sparkles,
   Trash2,
+  Unlock,
   Users,
   X,
   XCircle,
 } from "lucide-react";
 import { AdminUpgradeModal } from "./AdminUpgradeModal";
+import { InventoryModal } from "./InventoryModal";
 import {
   applyMagicDamage,
   applyPhysicalDamage,
@@ -40,19 +44,23 @@ import { SheetEditor } from "./SheetEditor";
 export function AdminDashboard({
   records,
   onSavePlayerSheet,
+  onSavePlayerSheetImmediate,
   onDeletePlayerSheet,
   savingOwnerId,
 }: {
   records: SheetRecord[];
   onSavePlayerSheet: (ownerId: string, ownerEmail: string, nextSheet: MagiSheet) => void;
+  onSavePlayerSheetImmediate?: (ownerId: string, ownerEmail: string, nextSheet: MagiSheet) => void;
   onDeletePlayerSheet: (ownerId: string) => Promise<void> | void;
   savingOwnerId: string | null;
 }) {
+  const saveImmediate = onSavePlayerSheetImmediate || onSavePlayerSheet;
   const [search, setSearch] = useState("");
   const [pathFilter, setPathFilter] = useState<"all" | MagiPath>("all");
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
   const [detailMode, setDetailMode] = useState<"edit" | "consult">("edit");
   const [upgradeOwnerId, setUpgradeOwnerId] = useState<string | null>(null);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SheetRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -171,7 +179,7 @@ export function AdminDashboard({
   }, [records, editRequests.length]);
 
   function handleApproveEdit(rec: SheetRecord) {
-    onSavePlayerSheet(rec.ownerId, rec.ownerEmail, {
+    saveImmediate(rec.ownerId, rec.ownerEmail, {
       ...rec.sheet,
       status: "draft",
       completed: false,
@@ -180,10 +188,20 @@ export function AdminDashboard({
   }
 
   function handleRejectEdit(rec: SheetRecord) {
-    onSavePlayerSheet(rec.ownerId, rec.ownerEmail, {
+    saveImmediate(rec.ownerId, rec.ownerEmail, {
       ...rec.sheet,
       status: "submitted",
       completed: true,
+      editRequestedAt: null,
+    });
+  }
+
+  function handleToggleLock(rec: SheetRecord) {
+    const isDraft = rec.sheet.status === "draft";
+    saveImmediate(rec.ownerId, rec.ownerEmail, {
+      ...rec.sheet,
+      status: isDraft ? "submitted" : "draft",
+      completed: isDraft,
       editRequestedAt: null,
     });
   }
@@ -252,7 +270,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() =>
-                  onSavePlayerSheet(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                  saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
                     ...selectedRecord.sheet,
                     healthDamage: applyPhysicalDamage(selectedRecord.sheet.healthDamage),
                   })
@@ -264,7 +282,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() =>
-                  onSavePlayerSheet(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                  saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
                     ...selectedRecord.sheet,
                     healthDamage: applyMagicDamage(selectedRecord.sheet.healthDamage),
                   })
@@ -276,7 +294,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() =>
-                  onSavePlayerSheet(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                  saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
                     ...selectedRecord.sheet,
                     healthDamage: healCurrentBox(selectedRecord.sheet.healthDamage),
                   })
@@ -292,7 +310,7 @@ export function AdminDashboard({
                 type="button"
                 onClick={() => {
                   const next = selectedRecord.sheet;
-                  onSavePlayerSheet(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                  saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
                     ...next,
                     rukh: Math.max(0, next.rukh - 1),
                   });
@@ -305,7 +323,7 @@ export function AdminDashboard({
                 type="button"
                 onClick={() => {
                   const next = selectedRecord.sheet;
-                  onSavePlayerSheet(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                  saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
                     ...next,
                     rukh: Math.min(10, next.rukh + 1),
                   });
@@ -313,6 +331,35 @@ export function AdminDashboard({
                 className="rounded border border-amber-400/45 bg-amber-500/20 px-2 py-1 text-amber-100"
               >
                 Rukh +1
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleLock(selectedRecord)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-bold transition ${
+                  selectedRecord.sheet.status === "draft"
+                    ? "border-sky-300/45 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30"
+                    : "border-emerald-300/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                }`}
+              >
+                {selectedRecord.sheet.status === "draft" ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    Travar Ficha
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-3.5 h-3.5" />
+                    Liberar Edição
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInventoryOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-300/40 bg-sky-950/60 px-2.5 py-1 font-bold text-sky-100 hover:bg-sky-900/70 transition"
+              >
+                <Backpack className="w-3.5 h-3.5" />
+                Inventário
               </button>
               <button
                 type="button"
@@ -335,8 +382,19 @@ export function AdminDashboard({
 
           <AdminUpgradeModal
             record={upgradeRecord}
-            onApply={onSavePlayerSheet}
+            onApply={saveImmediate}
             onClose={() => setUpgradeOwnerId(null)}
+          />
+          <InventoryModal
+            open={inventoryOpen}
+            inventory={selectedRecord.sheet.inventory}
+            onSave={(nextInventory) =>
+              saveImmediate(selectedRecord.ownerId, selectedRecord.ownerEmail, {
+                ...selectedRecord.sheet,
+                inventory: nextInventory,
+              })
+            }
+            onClose={() => setInventoryOpen(false)}
           />
           {deleteModal}
 
@@ -657,7 +715,7 @@ export function AdminDashboard({
 
       <AdminUpgradeModal
         record={upgradeRecord}
-        onApply={onSavePlayerSheet}
+        onApply={saveImmediate}
         onClose={() => setUpgradeOwnerId(null)}
       />
       {deleteModal}

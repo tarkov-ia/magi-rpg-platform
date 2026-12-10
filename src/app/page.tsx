@@ -13,7 +13,7 @@ import {
   subscribeAllSheets,
   subscribeOwnSheet,
 } from "@/lib/data-client";
-import { MagiSheet, SheetRecord, UserProfile } from "@/lib/magi-data";
+import { MagiSheet, SheetRecord, SheetUpgradeNotice, UserProfile } from "@/lib/magi-data";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import { AuthView, PostSignupCopyModal } from "@/components/AuthView";
 import { DungeonBannerDecor } from "@/components/MagiArtwork";
@@ -37,10 +37,19 @@ export default function HomePage() {
   const [retryNonce, setRetryNonce] = useState(0);
   const [allRecords, setAllRecords] = useState<SheetRecord[]>([]);
   const [showSinbadModal, setShowSinbadModal] = useState(false);
+  const [upgradeNotice, setUpgradeNotice] = useState<SheetUpgradeNotice | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [savingState, setSavingState] = useState<"idle" | "saving" | "saved">("idle");
   const [savingOwnerId, setSavingOwnerId] = useState<string | null>(null);
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const dirtySeqRef = useRef<Record<string, number>>({});
+  const inFlightSaveRef = useRef<
+    Record<string, Promise<SheetRecord | null> | undefined>
+  >({});
+  const pendingSaveRef = useRef<
+    Record<string, { ownerEmail: string; sheet: MagiSheet; seq: number }>
+  >({});
 
   const mode = getBackendMode();
 
@@ -73,7 +82,19 @@ export default function HomePage() {
       return subscribeAllSheets(
         (list) => {
           setAdminError(null);
-          setAllRecords(list);
+          setAllRecords((prev) => {
+            const prevMap = new Map(prev.map((r) => [r.ownerId, r]));
+            return list.map((remote) => {
+              const hasLocalDirty =
+                Boolean(saveTimersRef.current[remote.ownerId]) ||
+                Boolean(pendingSaveRef.current[remote.ownerId]) ||
+                Boolean(inFlightSaveRef.current[remote.ownerId]);
+              if (hasLocalDirty && prevMap.has(remote.ownerId)) {
+                return prevMap.get(remote.ownerId)!;
+              }
+              return remote;
+            });
+          });
         },
         (msg) => {
           setAdminError(msg);
@@ -97,10 +118,25 @@ export default function HomePage() {
       (rec) => {
         settled = true;
         clearTimeout(timeoutId);
+        const hasLocalDirty =
+          Boolean(saveTimersRef.current[user.id]) ||
+          Boolean(pendingSaveRef.current[user.id]) ||
+          Boolean(inFlightSaveRef.current[user.id]);
+        if (hasLocalDirty && rec) {
+          return;
+        }
         if (rec) {
           setOwnRecord(rec);
           setSheetError(null);
           setSheetState("ready");
+
+          const up = rec.sheet.lastUpgrade;
+          if (up && typeof window !== "undefined") {
+            const storageKey = `magi_seen_upgrade_${user.id}`;
+            if (window.localStorage.getItem(storageKey) !== up.id) {
+              setUpgradeNotice(up);
+            }
+          }
         } else {
           setOwnRecord(null);
           setSheetError(null);
@@ -128,54 +164,108 @@ export default function HomePage() {
     };
   }, []);
 
+  const flushOwnerSave = useCallback(
+    async (ownerId: string): Promise<SheetRecord | null> => {
+      if (!user) return null;
+      if (inFlightSaveRef.current[ownerId]) {
+        await inFlightSaveRef.current[ownerId];
+      }
+      const queued = pendingSaveRef.current[ownerId];
+      if (!queued) return null;
+      delete pendingSaveRef.current[ownerId];
+
+      setSavingState("saving");
+      setSavingOwnerId(ownerId);
+      setSaveError(null);
+
+      const reqPromise = saveSheet(
+        ownerId,
+        queued.ownerEmail,
+        queued.sheet,
+        user.email
+      )
+        .then((saved) => {
+          const isLatest = (dirtySeqRef.current[ownerId] ?? 0) === queued.seq;
+          if (isLatest) {
+            if (user.role === "admin") {
+              setAllRecords((prev) => {
+                const idx = prev.findIndex((r) => r.ownerId === ownerId);
+                if (idx >= 0) {
+                  return prev.map((r, i) => (i === idx ? saved : r));
+                }
+                return [saved, ...prev];
+              });
+            } else {
+              setOwnRecord(saved);
+            }
+            setSavingState("saved");
+          }
+          return saved;
+        })
+        .catch((err) => {
+          setSaveError(
+            err instanceof Error ? err.message : "Erro ao salvar alterações."
+          );
+          setSavingState("idle");
+          return null;
+        })
+        .finally(() => {
+          delete inFlightSaveRef.current[ownerId];
+          setSavingOwnerId((cur) => (cur === ownerId ? null : cur));
+          if (pendingSaveRef.current[ownerId]) {
+            void flushOwnerSave(ownerId);
+          }
+        });
+
+      inFlightSaveRef.current[ownerId] = reqPromise;
+      return reqPromise;
+    },
+    [user]
+  );
+
   const scheduleSave = useCallback(
-    (ownerId: string, ownerEmail: string, nextSheet: MagiSheet) => {
+    (ownerId: string, ownerEmail: string, nextSheet: MagiSheet, immediate = false) => {
       if (!user) return;
+      const nextSeq = (dirtySeqRef.current[ownerId] ?? 0) + 1;
+      dirtySeqRef.current[ownerId] = nextSeq;
+      pendingSaveRef.current[ownerId] = { ownerEmail, sheet: nextSheet, seq: nextSeq };
       setSavingState("saving");
       setSavingOwnerId(ownerId);
 
       if (saveTimersRef.current[ownerId]) {
         clearTimeout(saveTimersRef.current[ownerId]);
+        delete saveTimersRef.current[ownerId];
       }
 
-      saveTimersRef.current[ownerId] = setTimeout(async () => {
-        try {
-          const saved = await saveSheet(ownerId, ownerEmail, nextSheet, user.email);
-          if (user.role === "admin") {
-            setAllRecords((prev) => {
-              const idx = prev.findIndex((r) => r.ownerId === ownerId);
-              if (idx >= 0) {
-                return prev.map((r, i) => (i === idx ? saved : r));
-              }
-              return [saved, ...prev];
-            });
-          } else {
-            setOwnRecord(saved);
-          }
-          setSavingState("saved");
-        } finally {
-          setSavingOwnerId((cur) => (cur === ownerId ? null : cur));
-        }
-      }, 280);
+      if (immediate) {
+        return flushOwnerSave(ownerId);
+      }
+
+      saveTimersRef.current[ownerId] = setTimeout(() => {
+        delete saveTimersRef.current[ownerId];
+        void flushOwnerSave(ownerId);
+      }, 420);
+      return Promise.resolve(null);
     },
-    [user]
+    [user, flushOwnerSave]
   );
 
   function handlePlayerSheetChange(nextSheet: MagiSheet) {
     if (!user || !ownRecord) return;
     setOwnRecord({ ...ownRecord, sheet: nextSheet });
-    scheduleSave(user.id, user.email, nextSheet);
+    void scheduleSave(user.id, user.email, nextSheet, false);
   }
 
   function handleAdminPlayerSheetChange(
     ownerId: string,
     ownerEmail: string,
-    nextSheet: MagiSheet
+    nextSheet: MagiSheet,
+    immediate = false
   ) {
     setAllRecords((prev) =>
       prev.map((r) => (r.ownerId === ownerId ? { ...r, sheet: nextSheet } : r))
     );
-    scheduleSave(ownerId, ownerEmail, nextSheet);
+    void scheduleSave(ownerId, ownerEmail, nextSheet, immediate);
   }
 
   async function handleAdminDeleteSheet(ownerId: string) {
@@ -183,6 +273,7 @@ export default function HomePage() {
       clearTimeout(saveTimersRef.current[ownerId]);
       delete saveTimersRef.current[ownerId];
     }
+    delete pendingSaveRef.current[ownerId];
     await deleteSheet(ownerId);
     setAllRecords((prev) => prev.filter((r) => r.ownerId !== ownerId));
   }
@@ -195,19 +286,10 @@ export default function HomePage() {
       completed: true,
       editRequestedAt: null,
     };
-    if (saveTimersRef.current[user.id]) {
-      clearTimeout(saveTimersRef.current[user.id]);
-    }
     setOwnRecord({ ...ownRecord, sheet: nextSheet });
-    setSavingState("saving");
-    setSavingOwnerId(user.id);
-    try {
-      const saved = await saveSheet(user.id, user.email, nextSheet, user.email);
-      setOwnRecord(saved);
-      setSavingState("saved");
+    const saved = await scheduleSave(user.id, user.email, nextSheet, true);
+    if (saved && saved.sheet.status === "submitted") {
       setShowSinbadModal(true);
-    } finally {
-      setSavingOwnerId((cur) => (cur === user.id ? null : cur));
     }
   }
 
@@ -218,19 +300,8 @@ export default function HomePage() {
       status: "edit_requested",
       editRequestedAt: new Date().toISOString(),
     };
-    if (saveTimersRef.current[user.id]) {
-      clearTimeout(saveTimersRef.current[user.id]);
-    }
     setOwnRecord({ ...ownRecord, sheet: nextSheet });
-    setSavingState("saving");
-    setSavingOwnerId(user.id);
-    try {
-      const saved = await saveSheet(user.id, user.email, nextSheet, user.email);
-      setOwnRecord(saved);
-      setSavingState("saved");
-    } finally {
-      setSavingOwnerId((cur) => (cur === user.id ? null : cur));
-    }
+    await scheduleSave(user.id, user.email, nextSheet, true);
   }
 
   async function handleCreateOwnSheet() {
@@ -251,12 +322,24 @@ export default function HomePage() {
     }
   }
 
+  function dismissUpgradeNotice() {
+    if (user && upgradeNotice && typeof window !== "undefined") {
+      window.localStorage.setItem(
+        `magi_seen_upgrade_${user.id}`,
+        upgradeNotice.id
+      );
+    }
+    setUpgradeNotice(null);
+  }
+
   async function handleLogout() {
     await logoutAccount();
     setUser(null);
     setOwnRecord(null);
     setAllRecords([]);
     setSignupPopupCreds(null);
+    setUpgradeNotice(null);
+    setSaveError(null);
   }
 
   return (
@@ -324,6 +407,22 @@ export default function HomePage() {
           </div>
 
           {/* Main Workspace */}
+          {saveError && (
+            <div className="magi-glass rounded-xl px-4 py-2.5 border border-rose-400/50 text-xs sm:text-sm text-rose-100 flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                {saveError}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                className="text-xs font-bold text-rose-200 hover:text-white"
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+
           {user.role === "admin" ? (
             <div className="space-y-4">
               {adminError && (
@@ -345,7 +444,12 @@ export default function HomePage() {
               <AdminDashboard
                 records={allRecords}
                 savingOwnerId={savingOwnerId}
-                onSavePlayerSheet={handleAdminPlayerSheetChange}
+                onSavePlayerSheet={(id, email, next) =>
+                  handleAdminPlayerSheetChange(id, email, next, false)
+                }
+                onSavePlayerSheetImmediate={(id, email, next) =>
+                  handleAdminPlayerSheetChange(id, email, next, true)
+                }
                 onDeletePlayerSheet={handleAdminDeleteSheet}
               />
             </div>
@@ -425,6 +529,23 @@ export default function HomePage() {
               characterName={ownRecord.sheet.identity.personagem}
               onClose={() => setShowSinbadModal(false)}
               onGoToConsult={() => setShowSinbadModal(false)}
+            />
+          )}
+
+          {/* Sinbad Real-Time Upgrade Modal */}
+          {upgradeNotice && ownRecord && (
+            <SinbadCelebrationModal
+              characterName={ownRecord.sheet.identity.personagem}
+              badge="Upgrade Concedido!"
+              message={`“Parabéns${
+                ownRecord.sheet.identity.personagem
+                  ? `, ${ownRecord.sheet.identity.personagem}`
+                  : ""
+              }! O Mestre abençoou sua jornada com um upgrade em: ${upgradeNotice.summary}.”`}
+              primaryLabel="Ver na Ficha"
+              secondaryLabel="Fechar"
+              onClose={dismissUpgradeNotice}
+              onGoToConsult={dismissUpgradeNotice}
             />
           )}
           </div>
