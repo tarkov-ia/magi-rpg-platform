@@ -253,7 +253,11 @@ async function run() {
           identity: { ...submittedRec.sheet.identity, personagem: "TamperedName" },
           attributes: { ...submittedRec.sheet.attributes, forca: 5 },
           healthDamage: 4,
-          magoi: { ...submittedRec.sheet.magoi, boxes: tamperedBoxes },
+          magoi: { ...submittedRec.sheet.magoi, boxes: tamperedBoxes, max: 22, perTurn: 9 },
+          bonds: [
+            { name: "Sinbad", dots: 4 },
+            { name: "Ja'far", dots: 2 },
+          ],
           inventory: "1x Espada de Ferro\n50 Moedas",
         },
       }),
@@ -272,6 +276,19 @@ async function run() {
     );
     assert.strictEqual(lockedEditRec.sheet.healthDamage, 4, "Vitalidade must stay editable");
     assert.strictEqual(lockedEditRec.sheet.magoi.boxes[0], false, "Magoi must stay editable");
+    assert.strictEqual(
+      lockedEditRec.sheet.magoi.max,
+      submittedRec.sheet.magoi.max,
+      "Locked sheet must preserve magoi.max"
+    );
+    assert.strictEqual(
+      lockedEditRec.sheet.magoi.perTurn,
+      submittedRec.sheet.magoi.perTurn,
+      "Locked sheet must preserve magoi.perTurn"
+    );
+    assert.strictEqual(lockedEditRec.sheet.bonds.length, 2, "Bonds must be editable while locked");
+    assert.strictEqual(lockedEditRec.sheet.bonds[0].name, "Sinbad");
+    assert.strictEqual(lockedEditRec.sheet.bonds[0].dots, 4);
     assert.strictEqual(
       lockedEditRec.sheet.inventory,
       "1x Espada de Ferro\n50 Moedas",
@@ -319,13 +336,15 @@ async function run() {
     const { record: admApproveRec } = await admApproveRes.json();
     assert.strictEqual(admApproveRec.sheet.status, "draft");
 
-    // 8. Non-admin cannot change rukh, willpowerPerm, or upgrades; ADM can grant upgrades
+    // 8. Non-admin cannot change rukh, willpowerPerm, upgrades, magoi.max, or magoi.perTurn; ADM can grant upgrades
     const playerTamperRes = await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Cookie: cookieA },
       body: JSON.stringify({
         sheet: {
           ...admApproveRec.sheet,
+          identity: { ...admApproveRec.sheet.identity, caminho: "aventureiro" },
+          magoi: { ...admApproveRec.sheet.magoi, max: 20, maxOverridden: true, perTurn: 7 },
           rukh: 10,
           willpowerPerm: 10,
           upgrades: { attrMax: 6, abilMax: 6 },
@@ -334,6 +353,9 @@ async function run() {
     });
     assert.strictEqual(playerTamperRes.status, 200);
     const { record: playerTamperRec } = await playerTamperRes.json();
+    assert.strictEqual(playerTamperRec.sheet.magoi.max, 5, "Player draft must clamp magoi.max to path default (5 for aventureiro)");
+    assert.strictEqual(playerTamperRec.sheet.magoi.maxOverridden, false, "Player must not set magoi.maxOverridden");
+    assert.strictEqual(playerTamperRec.sheet.magoi.perTurn, 1, "Player must not change magoi.perTurn");
     assert.strictEqual(playerTamperRec.sheet.rukh, admApproveRec.sheet.rukh, "Player must not change Rukh");
     assert.strictEqual(playerTamperRec.sheet.willpowerPerm, admApproveRec.sheet.willpowerPerm, "Player must not change Perm Willpower");
     assert.strictEqual(playerTamperRec.sheet.upgrades.attrMax, 4, "Player must not change attrMax upgrade");
@@ -346,7 +368,7 @@ async function run() {
         sheet: {
           ...playerTamperRec.sheet,
           upgrades: { attrMax: 5, abilMax: 6 },
-          magoi: { ...playerTamperRec.sheet.magoi, max: 11, maxOverridden: true },
+          magoi: { ...playerTamperRec.sheet.magoi, max: 11, maxOverridden: true, perTurn: 3 },
           rukh: 9,
           willpowerPerm: 8,
           lastUpgrade: {
@@ -362,9 +384,26 @@ async function run() {
     assert.strictEqual(admUpgradeRec.sheet.upgrades.attrMax, 5);
     assert.strictEqual(admUpgradeRec.sheet.upgrades.abilMax, 6);
     assert.strictEqual(admUpgradeRec.sheet.magoi.max, 11);
+    assert.strictEqual(admUpgradeRec.sheet.magoi.perTurn, 3);
     assert.strictEqual(admUpgradeRec.sheet.rukh, 9);
     assert.strictEqual(admUpgradeRec.sheet.willpowerPerm, 8);
     assert.strictEqual(admUpgradeRec.sheet.lastUpgrade?.id, "upg-test-1");
+
+    // Player in draft tries to tamper upgraded magoi.max -> server preserves ADM's 11 and perTurn 3
+    const postUpgradeDraftTamper = await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookieA },
+      body: JSON.stringify({
+        sheet: {
+          ...admUpgradeRec.sheet,
+          magoi: { ...admUpgradeRec.sheet.magoi, max: 25, perTurn: 9 },
+        },
+      }),
+    });
+    assert.strictEqual(postUpgradeDraftTamper.status, 200);
+    const { record: postUpgradeDraftRec } = await postUpgradeDraftTamper.json();
+    assert.strictEqual(postUpgradeDraftRec.sheet.magoi.max, 11, "Player must not change ADM-upgraded magoi.max");
+    assert.strictEqual(postUpgradeDraftRec.sheet.magoi.perTurn, 3, "Player must not change ADM-upgraded magoi.perTurn");
 
     // Player submits, and a late player PATCH with status:"draft" cannot revert submitted
     const subRes2 = await fetch(`${BASE_URL}/api/sheets/${playerA.id}`, {

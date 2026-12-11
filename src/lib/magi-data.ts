@@ -39,6 +39,11 @@ export interface BackgroundEntry {
   custom: boolean;
 }
 
+export interface BondEntry {
+  name: string;
+  dots: number;
+}
+
 export interface SheetUpgradeNotice {
   id: string;
   summary: string;
@@ -55,6 +60,7 @@ export interface MagiSheet {
     marcial: MarcialPowers;
   };
   backgrounds: BackgroundEntry[];
+  bonds: BondEntry[];
   rukh: number;
   willpowerPerm: number;
   willpowerTemp: boolean[];
@@ -673,6 +679,7 @@ export function createDefaultSheet(jogadorName = ""): MagiSheet {
       },
     },
     backgrounds,
+    bonds: [{ name: "", dots: 0 }],
     rukh: 5,
     willpowerPerm: 5,
     willpowerTemp: [true, true, true, true, true, false, false, false, false, false],
@@ -787,6 +794,16 @@ export function sanitizeSheet(raw: unknown): MagiSheet {
         name: typeof item.name === "string" ? item.name.slice(0, 120) : "",
         dots: clampInt(item.dots, 0, 5, 0),
         custom: idx >= DEFAULT_BACKGROUND_COUNT ? true : Boolean(item.custom),
+      };
+    });
+  }
+
+  if (Array.isArray(src.bonds)) {
+    fallback.bonds = src.bonds.slice(0, 30).map((b) => {
+      const item = (b || {}) as Record<string, unknown>;
+      return {
+        name: typeof item.name === "string" ? item.name.slice(0, 120) : "",
+        dots: clampInt(item.dots, 0, 5, 0),
       };
     });
   }

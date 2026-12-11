@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Globe2, Lock, X } from "lucide-react";
-import { NationInfo } from "@/lib/magi-data";
+import { ChevronDown, Globe2, Lock, Plus, X } from "lucide-react";
+import { BondEntry, NationInfo } from "@/lib/magi-data";
 
 export function DotTrack({
   max,
@@ -390,6 +390,96 @@ export function ComboInput({
           </div>,
           document.body
         )}
+    </div>
+  );
+}
+
+export function BondsSection({
+  bonds,
+  onChange,
+}: {
+  bonds: BondEntry[];
+  onChange: (next: BondEntry[]) => void;
+}) {
+  return (
+    <div className="magi-card rounded-xl p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-serif text-xs sm:text-sm font-bold tracking-widest uppercase text-sky-100">
+          Vínculos
+        </h3>
+        <span className="text-xs text-sky-200/75">
+          {bonds.filter((b) => b.name.trim() || b.dots > 0).length} registrado(s)
+        </span>
+      </div>
+
+      {bonds.length === 0 ? (
+        <p className="text-xs italic text-sky-200/65">
+          Nenhum vínculo registrado ainda.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {bonds.map((bond, idx) => (
+            <div
+              key={idx}
+              className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-sky-400/20 bg-magi-abyss/45 px-3 py-2"
+            >
+              <input
+                type="text"
+                value={bond.name}
+                placeholder="Nome da pessoa / NPC..."
+                aria-label={`Nome do vínculo ${idx + 1}`}
+                onChange={(e) =>
+                  onChange(
+                    bonds.map((b, bIdx) =>
+                      bIdx === idx ? { ...b, name: e.target.value } : b
+                    )
+                  )
+                }
+                className="flex-1 min-w-0 bg-transparent text-sm text-sky-50 placeholder:text-sky-300/40 focus:outline-none"
+              />
+              <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                <DotTrack
+                  max={5}
+                  min={0}
+                  value={bond.dots}
+                  label={`Nível do vínculo ${bond.name || idx + 1}`}
+                  toneClass="bg-magi-goldLight border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.55)]"
+                  onChange={(nextDots) =>
+                    onChange(
+                      bonds.map((b, bIdx) =>
+                        bIdx === idx ? { ...b, dots: nextDots } : b
+                      )
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label={`Remover vínculo ${idx + 1}`}
+                  onClick={() =>
+                    onChange(bonds.filter((_, bIdx) => bIdx !== idx))
+                  }
+                  className="rounded-md p-1 text-sky-300/60 hover:text-rose-300 hover:bg-rose-500/15 transition"
+                  title="Remover vínculo"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="pt-1">
+        <button
+          type="button"
+          disabled={bonds.length >= 30}
+          onClick={() => onChange([...bonds, { name: "", dots: 0 }])}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-950/50 px-3.5 py-1.5 text-xs font-semibold text-sky-100 hover:border-sky-300 hover:bg-sky-900/50 disabled:opacity-45 disabled:cursor-not-allowed transition"
+        >
+          <Plus className="w-3.5 h-3.5 text-magi-goldLight" />
+          Adicionar Vínculo
+        </button>
+      </div>
     </div>
   );
 }

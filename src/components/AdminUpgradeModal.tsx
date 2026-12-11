@@ -8,6 +8,7 @@ import {
   getRukhInfo,
   MAGOI_BOX_COUNT,
   MagiSheet,
+  PATH_DEFAULTS,
   SheetRecord,
 } from "@/lib/magi-data";
 
@@ -93,7 +94,7 @@ export function AdminUpgradeModal({
         ...record.sheet.magoi,
         max: clampedMax,
         perTurn: magoiPerTurn,
-        maxOverridden: clampedMax !== prevMax ? true : record.sheet.magoi.maxOverridden,
+        maxOverridden: clampedMax !== PATH_DEFAULTS[record.sheet.identity.caminho],
         boxes: nextBoxes,
       },
       rukh,

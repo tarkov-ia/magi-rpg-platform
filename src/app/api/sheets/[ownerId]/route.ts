@@ -7,7 +7,7 @@ import {
   getUserById,
   updateSheetForOwner,
 } from "@/lib/local-store";
-import { createDefaultSheet, MagiSheet, sanitizeSheet } from "@/lib/magi-data";
+import { createDefaultSheet, MagiSheet, PATH_DEFAULTS, sanitizeSheet } from "@/lib/magi-data";
 
 export async function GET(
   _req: Request,
@@ -114,6 +114,7 @@ export async function PATCH(
             ...base.magoi,
             boxes: incoming.magoi.boxes,
           },
+          bonds: incoming.bonds,
           inventory: incoming.inventory,
           upgrades: base.upgrades,
           rukh: base.rukh,
@@ -136,10 +137,19 @@ export async function PATCH(
       for (const [k, v] of Object.entries(incoming.abilities)) {
         clampedAbilities[k] = Math.max(0, Math.min(base.upgrades.abilMax, v));
       }
+      const allowedMagoiMax = base.magoi.maxOverridden
+        ? base.magoi.max
+        : PATH_DEFAULTS[incoming.identity.caminho];
       return {
         ...incoming,
         attributes: clampedAttributes,
         abilities: clampedAbilities,
+        magoi: {
+          max: allowedMagoiMax,
+          maxOverridden: base.magoi.maxOverridden,
+          boxes: incoming.magoi.boxes,
+          perTurn: base.magoi.perTurn,
+        },
         upgrades: base.upgrades,
         rukh: base.rukh,
         willpowerPerm: base.willpowerPerm,

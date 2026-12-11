@@ -51,7 +51,7 @@ import {
   SUBCAMINHO_PLACEHOLDERS,
 } from "@/lib/magi-data";
 import { CharacterAvatarUpload } from "./CharacterAvatarUpload";
-import { ComboInput, DotTrack } from "./SheetPrimitives";
+import { BondsSection, ComboInput, DotTrack } from "./SheetPrimitives";
 
 interface ActiveTooltip {
   label: string;
@@ -170,6 +170,15 @@ export function SheetEditor({
       rukh: sheet.rukh,
       willpowerPerm: sheet.willpowerPerm,
       willpowerTemp: Array.from({ length: 10 }, (_, i) => i < sheet.willpowerPerm),
+      magoi: {
+        ...fresh.magoi,
+        max: sheet.magoi.maxOverridden
+          ? sheet.magoi.max
+          : PATH_DEFAULTS[fresh.identity.caminho],
+        maxOverridden: sheet.magoi.maxOverridden,
+        perTurn: sheet.magoi.perTurn,
+      },
+      bonds: sheet.bonds,
       inventory: sheet.inventory,
       status: sheet.status,
       completed: sheet.completed,
@@ -290,7 +299,7 @@ export function SheetEditor({
           <Lock className="w-4 h-4 text-amber-300 shrink-0" />
           <span>
             Ficha enviada e bloqueada para edição. Apenas <strong>Vitalidade</strong>,{" "}
-            <strong>Magoi</strong> e <strong>Inventário</strong> podem ser alterados.
+            <strong>Magoi</strong>, <strong>Vínculos</strong> e <strong>Inventário</strong> podem ser alterados.
           </span>
         </div>
       )}
@@ -1221,53 +1230,62 @@ export function SheetEditor({
               <span className="font-bold text-sky-50">
                 Atual: {counters.magoiAvail} / Máx: {sheet.magoi.max}
               </span>
-              <div className="inline-flex items-center gap-1.5">
-                <span className="text-sky-200/80">Máx:</span>
-                <button
-                  type="button"
-                  aria-label="Diminuir Máximo de Magoi"
-                  onClick={() => {
-                    if (sheet.magoi.max <= 1) return;
-                    const nextMax = sheet.magoi.max - 1;
-                    onChange({
-                      ...sheet,
-                      magoi: {
-                        ...sheet.magoi,
-                        max: nextMax,
-                        maxOverridden:
-                          nextMax !== PATH_DEFAULTS[sheet.identity.caminho],
-                      },
-                    });
-                  }}
-                  className="rounded border border-sky-400/35 bg-magi-abyss/60 px-2 py-0.5 font-bold text-sky-100 hover:border-sky-300"
-                >
-                  -
-                </button>
-                <strong className="text-sky-50 min-w-[18px] text-center">
-                  {sheet.magoi.max}
-                </strong>
-                <button
-                  type="button"
-                  aria-label="Aumentar Máximo de Magoi"
-                  onClick={() => {
-                    if (sheet.magoi.max >= MAGOI_BOX_COUNT) return;
-                    const nextMax = sheet.magoi.max + 1;
-                    onChange({
-                      ...sheet,
-                      magoi: {
-                        ...sheet.magoi,
-                        max: nextMax,
-                        maxOverridden:
-                          nextMax !== PATH_DEFAULTS[sheet.identity.caminho],
-                      },
-                    });
-                  }}
-                  className="rounded border border-sky-400/35 bg-magi-abyss/60 px-2 py-0.5 font-bold text-sky-100 hover:border-sky-300"
-                >
-                  +
-                </button>
-              </div>
+              {isAdminMode && (
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-sky-200/80">Máx:</span>
+                  <button
+                    type="button"
+                    aria-label="Diminuir Máximo de Magoi"
+                    onClick={() => {
+                      if (sheet.magoi.max <= 1) return;
+                      const nextMax = sheet.magoi.max - 1;
+                      onChange({
+                        ...sheet,
+                        magoi: {
+                          ...sheet.magoi,
+                          max: nextMax,
+                          maxOverridden:
+                            nextMax !== PATH_DEFAULTS[sheet.identity.caminho],
+                        },
+                      });
+                    }}
+                    className="rounded border border-sky-400/35 bg-magi-abyss/60 px-2 py-0.5 font-bold text-sky-100 hover:border-sky-300"
+                  >
+                    -
+                  </button>
+                  <strong className="text-sky-50 min-w-[18px] text-center">
+                    {sheet.magoi.max}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="Aumentar Máximo de Magoi"
+                    onClick={() => {
+                      if (sheet.magoi.max >= MAGOI_BOX_COUNT) return;
+                      const nextMax = sheet.magoi.max + 1;
+                      onChange({
+                        ...sheet,
+                        magoi: {
+                          ...sheet.magoi,
+                          max: nextMax,
+                          maxOverridden:
+                            nextMax !== PATH_DEFAULTS[sheet.identity.caminho],
+                        },
+                      });
+                    }}
+                    className="rounded border border-sky-400/35 bg-magi-abyss/60 px-2 py-0.5 font-bold text-sky-100 hover:border-sky-300"
+                  >
+                    +
+                  </button>
+                </div>
+              )}
             </div>
+            {!isAdminMode && (
+              <p className="text-[11px] text-center text-sky-200/70">
+                {sheet.magoi.maxOverridden
+                  ? "Upgrade de Magoi concedido pelo Mestre"
+                  : "Máximo padrão do caminho (upgrade apenas pelo Mestre)"}
+              </p>
+            )}
 
             <div className="grid grid-cols-8 gap-1.5 max-w-[260px] mx-auto">
               {sheet.magoi.boxes.map((isAvail, idx) => {
@@ -1308,21 +1326,25 @@ export function SheetEditor({
               <label htmlFor="magoi-per-turn" className="font-semibold text-sky-200">
                 Magoi / Turno:
               </label>
-              <input
-                id="magoi-per-turn"
-                type="number"
-                min={0}
-                max={99}
-                value={sheet.magoi.perTurn}
-                onChange={(e) => {
-                  const v = Math.max(0, Math.round(Number(e.target.value) || 0));
-                  onChange({
-                    ...sheet,
-                    magoi: { ...sheet.magoi, perTurn: v },
-                  });
-                }}
-                className="w-16 rounded border border-sky-400/30 bg-magi-abyss/65 px-2 py-1 text-center text-sm text-white focus:border-sky-400 focus:outline-none"
-              />
+              {isAdminMode ? (
+                <input
+                  id="magoi-per-turn"
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={sheet.magoi.perTurn}
+                  onChange={(e) => {
+                    const v = Math.max(0, Math.round(Number(e.target.value) || 0));
+                    onChange({
+                      ...sheet,
+                      magoi: { ...sheet.magoi, perTurn: v },
+                    });
+                  }}
+                  className="w-16 rounded border border-sky-400/30 bg-magi-abyss/65 px-2 py-1 text-center text-sm text-white focus:border-sky-400 focus:outline-none"
+                />
+              ) : (
+                <span className="font-bold text-white">{sheet.magoi.perTurn}</span>
+              )}
             </div>
           </div>
 
@@ -1441,6 +1463,11 @@ export function SheetEditor({
             </p>
           </div>
         </div>
+
+        <BondsSection
+          bonds={sheet.bonds}
+          onChange={(bonds) => onChange({ ...sheet, bonds })}
+        />
       </section>
       )}
 

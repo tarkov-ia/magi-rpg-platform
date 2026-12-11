@@ -22,6 +22,7 @@ import {
 } from "@/lib/magi-data";
 import { CharacterAvatarUpload } from "./CharacterAvatarUpload";
 import { InventoryModal } from "./InventoryModal";
+import { BondsSection } from "./SheetPrimitives";
 
 function ReadOnlyDots({
   value,
@@ -605,7 +606,16 @@ export function SheetConsultView({
         </div>
       </section>
 
-      {/* 6. INVENTÁRIO NO RODAPÉ */}
+      {/* 6. VÍNCULOS */}
+      <section aria-label="Vínculos" className="space-y-3">
+        <SectionDivider title="Vínculos" />
+        <BondsSection
+          bonds={sheet.bonds}
+          onChange={(bonds) => onChange({ ...sheet, bonds })}
+        />
+      </section>
+
+      {/* 7. INVENTÁRIO NO RODAPÉ */}
       <div className="flex justify-center pt-2 border-t border-sky-400/20">
         <button
           type="button"
